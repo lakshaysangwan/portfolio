@@ -28,7 +28,8 @@ draft: false
   hit rate went from 24% to 62%**.
 - I showed that most of the remaining calls come from one lookup per
   active user per cache window. Cutting further would need a new
-  multi-day cache tier, so I documented the option and closed the work.
+  multi-day cache tier, so I documented the option and closed the work
+  rather than add it for a small gain.
 
 ## Context
 
@@ -130,8 +131,8 @@ Hub load grew directly with page views.
 - **A client version check, like a conditional GET.** The client sends
   the version of the data it renders in an `X-Data-Version` header, and
   a filter flags a mismatch in the response, so the client refetches
-  only when its data is stale. Each browser tab reports its
-  own version. Clients that don't send the header, such as the legacy
+  only when its data is stale. Each browser tab reports its own
+  version, so tabs that drift out of step each catch up. Clients that don't send the header, such as the legacy
   portal and mobile, pay only one header lookup.
 - **Failure modes.** If Redis is down, requests fall through to the
   Hub. A lost push leaves data stale until the TTL, then it heals
@@ -180,7 +181,7 @@ Measured at the peak hour, before and after the TTL issue was resolved:
 | Cache hit rate | 24% | 62% |
 
 Resolving it also restored the designed TTLs for the other affected
-caches, not just this one.
+caches; five were re-measured on 11 November.
 
 ## What I'd carry forward
 

@@ -4,7 +4,7 @@ description: "Upgraded the core platform on my own from Java 8 and an end-of-lif
 date: 2026-11-25
 role: "Product Engineer"
 timeframe: "Jul to Nov 2026"
-stack: ["Java 17", "Spring Boot 2.7", "Maven", "MySQL Connector/J 8", "Jackson", "Gson", "Jersey", "Spring Cloud AWS", "GitHub Actions", "AWS ECS"]
+stack: ["Java 17", "Spring Boot 2.7.18", "Maven", "MySQL Connector/J 8", "Jackson", "Gson", "Jersey", "Spring Cloud AWS", "GitHub Actions", "AWS ECS"]
 teamSize: 1
 category: "infra"
 impact: "Median CPU down 38% on the AWS production clusters, while traffic grew 9%"
@@ -22,6 +22,8 @@ draft: false
   **about a third less CPU** (a median drop of 38% across 9 clusters)
   and **a quarter less memory**, even though traffic grew 9% over the
   same period.
+- The platform can now take current libraries, AWS SDKs and security
+  patches that Java 8 and Spring Boot 2.3 kept out.
 
 ## Context
 
@@ -38,8 +40,9 @@ dependencies added and 19 removed.
 
 ## Problem
 
-- Spring Boot 2.3.12 was end-of-life, and Java 8 blocked libraries and
-  SDKs that need a newer runtime.
+- Spring Boot 2.3.12 was end-of-life, and Java 8 kept newer libraries
+  and current AWS SDKs out of reach, so every design had to work around
+  it.
 - The build had drifted: no dependency rules, duplicate declarations,
   and unused jars.
 - The test suite didn't start the Spring context (0 of 1,272 sampled
@@ -48,8 +51,7 @@ dependencies added and 19 removed.
 
 ## Approach
 
-Three separate releases, so the JDK change didn't also carry the build
-and driver changes.
+Three stages, each released on its own.
 
 1. **Build hygiene (July).** Maven Enforcer on the root POM with
    `dependencyConvergence`, `banDuplicatePomDependencyVersions` and a
@@ -60,8 +62,9 @@ and driver changes.
    `requireUpperBoundDeps` was trialled and deliberately left off: it
    had 26+ violations and would have blocked every PR.
 2. **MySQL driver (September).** Connector/J 5.1.49 to 8.0.
-3. **JDK 17 and Spring Boot 2.7.18 (25 November).** All 9 production
-   clusters on AWS, and the Azure-hosted clusters.
+3. **JDK 17 and Spring Boot 2.7.18 (built from September, released 25
+   November).** All 9 production clusters on AWS, and the Azure-hosted
+   clusters.
 
 **Finding breakage without tests that boot the app.**
 
@@ -156,6 +159,11 @@ dropped inside catch blocks and the truncated Joda responses never
 reach ERROR. I found each one by reading the framework source and
 comparing behaviour between the two versions.
 
+**Data written by Java 8 has to stay readable for good.** Old database
+rows and in-flight queue messages hold dates and zone offsets in the
+Java 8 shape, so the new reader accepts both formats. I proved it
+against real stored rows, not fixtures.
+
 **Fixing forward.** After the release, a 2017 payment-gateway checksum
 library turned out to call `sun.misc.BASE64Encoder`, which was removed
 in Java 9. What caught it was a scheduled job: it collects every 400,
@@ -172,7 +180,7 @@ nothing was rolled back.
 Live on every production cluster: all 9 on AWS since 25 November 2026,
 and the Azure-hosted clusters too. The figures below are measured on the
 AWS clusters only, comparing business hours (Monday to Friday, 10:00 to
-18:00 IST) in the week before the release with the week after.
+18:00 IST) from 16 to 24 November with 26 November to 4 December.
 
 | Measure | Change |
 |---|---|
