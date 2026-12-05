@@ -1,0 +1,117 @@
+---
+title: "Skill Passport: a QR-verified student credential with public and staff views"
+description: "Gave students a digital credential they can share through a QR code. Anyone who scans it sees a safe public summary, authorised college staff see the full record, and each college chooses its own branding and what is shown."
+date: 2026-06-19
+role: "Product Engineer"
+timeframe: "May to Jun 2026"
+stack: ["Java", "Spring Boot", "MySQL", "React 19", "jsPDF", "pdf.js", "AngularJS", "FF1 encryption"]
+teamSize: 1
+category: "feature"
+impact: "One QR code, two levels of access, live in production"
+featured: false
+draft: false
+---
+
+import Diagram from '../../components/Diagram.astro';
+import SkillPassportDiagram from '../../components/diagrams/SkillPassportDiagram.astro';
+
+## At a glance
+
+- I gave students a digital credential they can share through a QR
+  code. It's live in production.
+- Anyone who scans it sees a safe public summary, and authorised college
+  staff see the full record. Each college chooses its own branding and
+  what is shown.
+- Students can download it as a PDF. Along the way I fixed PDF previews
+  on Android phones for the whole app.
+- Built on my own, back end and front end.
+
+## Context
+
+The passport is a shareable student credential built from data the
+platform already holds: profile, attendance, certificates, terms and
+modules.
+
+## Problem
+
+Opening the same QR code had to give two levels of access. The public
+sees almost nothing, and staff with the right privilege see everything.
+Each college decides what the passport shows. And a public,
+unauthenticated page must not become a way to harvest student data.
+
+## Approach
+
+One data service builds both views from per-college configuration, and
+a live preview in the admin screen uses the same components as the
+public page.
+
+<Diagram caption="One QR code, two levels of access, both shaped by the college's configuration. PDFs are built in the browser.">
+  <SkillPassportDiagram />
+</Diagram>
+
+## Implementation
+
+**Two views.**
+
+- The public preview returns only name, photo and programme, plus
+  registration id and department if the college allows them. It carries
+  the college's logo and brand colours, and is rate-limited per IP.
+- The full view needs a login and a dedicated scan privilege, and is
+  rate-limited per user.
+- Both check the feature flag and the college's own enable flag.
+  Inactive students keep access to their passport.
+
+**Configuration.** One row per college holds a JSON view config for
+field masking and section visibility, branding (logo and colours), and
+sharing and download toggles. Reset keeps branding and toggles, and
+basic details are always shown first.
+
+**Admin experience.** A widget editor with a live preview that shares
+section components with the public page.
+
+**QR codes and links.** The student id in QR codes and deep links is
+obfuscated with FF1 format-preserving encryption, the same scheme as
+the [platform-wide id work](/work/ff1-format-preserving-encryption).
+
+**PDF.**
+
+- Generated in the browser with jsPDF, with a QR code.
+- Certificates render through pdf.js so they work on Android Chrome. I
+  built this into the app's shared PDF preview component, so every PDF
+  preview in the product now works on Android. The pdf.js worker is
+  inlined to avoid a CDN MIME-type problem with `.mjs` files.
+
+**Integration.** A settings tab in the AngularJS student management
+screen, and a "Scan QR" chip and share-link modal on the student's
+e-portfolio card.
+
+## The hardest parts
+
+**Same QR code, two audiences.** Masking, rate limits and privilege
+checks are layered so the public page can't reveal more than the college
+allowed.
+
+**PDFs on mobile.** Android Chrome doesn't render PDFs inline, and the
+pdf.js worker broke when served from the CDN.
+
+**Picking the right term.** Students across programmes needed a
+deterministic choice of "current term".
+
+## Impact
+
+Live in production behind a per-college toggle.
+
+| Area | Size |
+|---|---|
+| Endpoints | 5 |
+| Tables | 1 config table, plus feature-flag seeding |
+| Backend tests | 18 |
+
+The Android PDF fix reached every PDF preview in the product, not just
+the passport.
+
+## What I'd carry forward
+
+When a public page and a private page show the same record, build both
+from one service and one configuration, and let the public view only
+ever subtract from it.

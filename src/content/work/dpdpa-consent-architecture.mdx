@@ -1,0 +1,205 @@
+---
+title: "DPDPA consent on every request, for the cost of two cache reads"
+description: "Built the platform's consent layer for India's data-protection law (DPDPA). Until a user accepts the current privacy policy, the server refuses every change they try to make, and legal can publish a new policy without an engineering release."
+date: 2026-08-24
+role: "Product Engineer"
+timeframe: "Jun to Aug 2026"
+stack: ["Java", "Spring Boot", "Servlet filters", "MySQL", "Redis", "SQS", "commonmark", "jsoup", "React 19", "AngularJS"]
+teamSize: 1
+category: "architecture"
+impact: "A consent check on every request that costs two cache reads"
+featured: true
+draft: false
+---
+
+import Diagram from '../../components/Diagram.astro';
+import ConsentFlowDiagram from '../../components/diagrams/ConsentFlowDiagram.astro';
+
+## At a glance
+
+- I built the platform's consent layer for India's new data-protection
+  law (DPDPA). Until a signed-in user at any college accepts the current
+  privacy policy, the server refuses every change they try to make,
+  except accepting the policy or logging out.
+- The legal team publishes a new policy themselves, and it reaches every
+  college automatically overnight, with no engineering release.
+- The check runs on every request but costs almost nothing: **two
+  lookups in an in-memory cache**. The policy itself is fetched once a
+  day per college, never per user or per page.
+- Each user's answer is recorded against the exact policy version it
+  applied to, and kept for at least 7 years.
+- Designed and built on my own across five repositories. Live in
+  production.
+
+## Context
+
+The platform is one monolith with two web front ends (AngularJS and
+React) and many tenant databases. The policy text is written by the
+legal and product teams in a documentation tool, not by engineers.
+
+## Problem
+
+Consent had to cover the whole write surface, whichever client sent
+the request, for every tenant. Legal had to be able to publish a new
+policy without a code release. And each acceptance or decline needed
+recording with the exact policy version it applied to.
+
+## Approach
+
+**Enforce on the server, not in the UI.** One servlet filter sits in
+front of both web frameworks in the monolith (Spring MVC and Jersey),
+so no authenticated endpoint can miss the check, whichever client
+calls it.
+
+**Snapshot the policy.** The policy is pulled from the authoring tool,
+rendered and sanitized once, and stored as a versioned snapshot per
+tenant. Every client gets the same HTML.
+
+**Fetch once, compare cheaply.** The gate runs on every request, so it
+must never call out to the authoring tool or the central Hub service,
+and never re-render anything. It compares two small cached numbers.
+Everything expensive happens once a day, in the background.
+
+<Diagram caption="The daily refresh, the per-request check, and what happens when a user answers.">
+  <ConsentFlowDiagram />
+</Diagram>
+
+## Implementation
+
+### How the check stays cheap
+
+**Per request (the hot path).** The filter verifies the JWT locally
+(RS256, with no session or database lookup), then makes two Redis
+reads:
+
+1. the college's **active policy version number**, a tiny per-college
+   key with a 25-hour TTL;
+2. the user's **latest answer**: which version they last responded to,
+   and whether they accepted. A per-user key with a 9-hour TTL.
+
+It compares the two in memory. Consent is satisfied only if the user
+accepted *the active version*. The authoring tool and the Hub are never
+touched on this path.
+
+**Store the fact, not the verdict.** The per-user cache holds what the
+user did, not "satisfied" or "required". So when legal publishes a new
+policy, only the **two per-college keys** are evicted (the version
+number and the content). Every user's cached answer stays valid; it
+simply no longer matches the new version number, and the next request
+asks them again. There's no mass invalidation of a key per user, and
+the comparison logic lives in one place, where it can't go stale.
+
+**Heavy and light kept apart.** The rendered policy HTML lives in its
+own per-college key, read only when the consent modal opens. The
+every-request path reads only the small version number.
+
+**Writes evict precisely.** Accept or decline upserts the row in a
+transaction, then evicts only that user's key. The next request refills
+it from the database.
+
+**Clients don't poll.** Normal GET responses carry `X-Consent-Status`,
+and writes return a typed `403 CONSENT_REQUIRED`. Both front ends learn
+the state from traffic they already make, with no separate status call
+on each page.
+
+**Failure modes.**
+
+- On a cache miss, two small indexed queries answer, backed by an index
+  on (user, version desc).
+- On a Redis fault, the check falls through to the database instead of
+  failing.
+- On any unexpected error, an authenticated write is refused (fail
+  closed), never let through.
+
+**One Spring trap.** The cached lookups live in a separate bean, because
+`@Cacheable` is bypassed when a class calls its own methods.
+
+### The enforcement filter
+
+- Reads the user and college from the auth token, with no session
+  lookup.
+- Compares the tenant's active policy version with the user's latest
+  answer.
+- If consent is required, reads still go through, flagged with a
+  response header. Every write is refused with `403 CONSENT_REQUIRED`,
+  and the request never reaches the endpoint.
+- The allow-list is exact on method and path: accept, decline, status,
+  active version and logout.
+
+### Data model
+
+- Versioned policy snapshots, with one active row per tenant enforced
+  in the schema.
+- One consent record per user per version, holding accept or decline
+  and the client IP. An acceptance also records a millisecond timestamp
+  and the platform. It's an upsert, so a decline can later become an
+  accept. The first design was append-only, and I changed it for
+  exactly that reason.
+- Records are kept for a minimum of 7 years, with no purge path.
+- The IP is taken from the right-most `X-Forwarded-For` entry, because
+  the left-most one can be forged.
+
+### Policy pipeline
+
+- Authoring tool → Hub (which keeps a warm copy) → a daily job at 03:00
+  IST, fanned out per tenant over SQS → Markdown rendered with
+  commonmark and sanitized with jsoup → a new snapshot. The old and new
+  rows swap in one transaction.
+- If a fetch fails, the current version stays active.
+- A tenant left with no active version fails the job loudly, so
+  alerting fires. Otherwise that tenant would silently let everyone
+  through.
+
+### Clients
+
+- React and AngularJS both raise a blocking one-page modal from the
+  same `CONSENT_REQUIRED` contract.
+- A scroll gate enables the checkbox only once the user has read to the
+  bottom.
+- Accept and decline carry the policy version the user was shown, so a
+  policy change mid-read is caught (`STALE_POLICY_VERSION`).
+
+### Extending it to the recruitment service (October 2026)
+
+- Candidates accept a recruitment-specific policy, refreshed every 3
+  hours, before their first write. If that policy can't be loaded, the
+  candidate gate stays open and the policy endpoint answers 503, so
+  applicants aren't locked out.
+- For staff, the service checks their consent status through a monolith
+  route and refuses writes with 403 until it's accepted.
+
+## The hardest parts
+
+**A check on every request that costs nothing.** Gating every write
+meant a lookup on every request, for every user, at every college.
+Caching the stored fact instead of the verdict means a policy change
+touches two keys per college rather than one key per user.
+
+**Closed by default, without locking people out.** The gate refuses
+writes once a caller is authenticated, but logout, status and the
+accept and decline calls must always work. Hence the exact-match
+allow-list.
+
+**One policy for every client.** Rendering and sanitizing once on the
+server means both web front ends, and any client reading the policy
+endpoint, show identical, safe HTML.
+
+**Policy edits must never change what someone already accepted.** A
+published version is frozen. A new version is a new row.
+
+## Impact
+
+Live in production on every client: both web front ends and the
+recruitment service.
+
+| Area | Size |
+|---|---|
+| Endpoints | 5 |
+| Tables | 2 |
+| Backend tests | ~93, including a database-constraint test and parameterised property tests |
+| React tests | 14 |
+
+## What I'd carry forward
+
+Put cross-cutting compliance rules in one server-side choke point. And
+version legal text the way code is versioned.

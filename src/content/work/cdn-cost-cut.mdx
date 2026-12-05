@@ -1,0 +1,169 @@
+---
+title: "Cutting a CDN bill by 72% by fixing what browsers download"
+description: "Cut the main web app's content-delivery bill by about 72% within a week, from about $93 to about $26 a day, without changing how the product behaves. The CDN now serves 81% less data and about 40% fewer requests."
+date: 2026-12-02
+role: "Product Engineer"
+timeframe: "Nov to Dec 2026"
+stack: ["AWS CloudFront", "S3", "CloudWatch", "Cost Explorer", "GitHub Actions", "Vite", "Rollup", "Gulp", "AngularJS"]
+teamSize: 1
+category: "infra"
+impact: "Daily CDN spend down ~72% (≈$93 → ≈$26), data transfer down 81%"
+featured: true
+draft: false
+---
+
+## At a glance
+
+- I cut the main web app's content-delivery bill by **about 72% within
+  a week**, from about $93 to about $26 a day on matching weekdays,
+  without changing how the product behaves.
+- The web app's CDN now serves **81% less data** and handles **about 40%
+  fewer requests**. The app's main JavaScript download shrank from
+  20.8 MB to 5.6 MB.
+- Errors from broken images and fonts fell from **about 4% of requests
+  to about 1%**.
+
+## Context
+
+One multi-tenant CloudFront distribution serves the portal's front end,
+both the AngularJS app and the React app, for the colleges on the
+shared Digiicampus domain and several custom domains. Production deploys
+run nightly.
+
+## Problem
+
+CloudFront spend was high and still growing, and nobody had pinned down
+what was driving it.
+
+## Approach
+
+I measured from free sources first, CloudWatch metrics and Cost
+Explorer, and ran paid log queries only when one was needed, one
+approved query at a time. Every phase went to QA first, was verified
+there, and then went to production.
+
+**What the numbers showed.**
+
+- The portal served 7.3 TB in one week. The React entry chunk alone was
+  about 6.1 TB of it (84%).
+- **Why the bundle was so big on the wire:** the chunk was 20.8 MB.
+  CloudFront only compresses objects between 1 KB and 10 MB on its own,
+  and the deploy script uploaded with a plain `s3 cp`, with no
+  `Content-Encoding` and no `Cache-Control`. So every browser downloaded
+  the full 20.8 MB.
+- **Why it was downloaded so often:** about 80 React and about 80
+  AngularJS production deploys a month each moved *every* asset to a
+  new versioned path. After each nightly deploy, a returning user's
+  browser cache was useless and every asset was fetched again.
+- **Requests:** in the week of 14 to 21 November, 72% of requests went to
+  those versioned paths. After the first fix, AngularJS `.html`
+  templates were 41 to 44% of requests, about 2 million a day of them
+  edge misses.
+
+## Implementation
+
+Five phases, each verified on QA before production.
+
+**1. Compress at build time.** I gzipped at build (`gzip -9`) and
+uploaded with `Content-Encoding: gzip` and an immutable `Cache-Control`
+with a one-year max age. The entry chunk on the wire went from 20.8 MB
+to 5.6 MB.
+
+**2. Content-addressed asset folders.** React static files go under
+`static-<hash of public/>/`, and AngularJS images under
+`ng-images-<hash of app/images>/`. A deploy that doesn't change an asset
+keeps its URL, so browsers and the edge keep their cached copy. I
+verified it on QA across four deploys: a first deploy, a no-change
+deploy, a change, and a revert.
+
+**2a. Split the React bundle.** The single entry bundle became a vendor
+chunk plus lazy-loaded per-route chunks, so the first load is about
+735 KB gzipped and a page fetches only the code it uses.
+
+**3. Per-template content keys for about 2,300 AngularJS templates.**
+
+- **Key design:** each template's key is a hash of its source plus the
+  keys of every template it includes, so editing a nested partial
+  re-keys exactly its ancestors. Include cycles are collapsed with
+  Tarjan's strongly-connected-components algorithm. Templates are
+  served from `ng-tpl/<key>/<path>`.
+- **Why not one hash for the whole tree:** templates changed on 52 of
+  the last 90 days, a median of 2 files a day, yet only 114 of 2,479
+  (4.6%) changed at all in that period. A whole-tree hash would have
+  re-keyed everything on most nights. Per-template keys keep the other
+  95% stable.
+- **Build:** one step computes the keys and writes a manifest, and a
+  second step publishes only from that manifest. The key salt is a
+  fingerprint of 15 build-toolchain packages, so a minifier upgrade
+  re-keys everything while an unrelated dependency bump doesn't.
+- **Proof:** on QA, 17 of 17 CI tests passed, a sweep of 138 admin
+  screens had 0 template failures, and after a browser restart 310 of
+  310 templates came from disk cache. Editing one nested template moved
+  exactly 9 keys. The next production deploy changed 0 of 2,292
+  template URLs.
+
+**4. Remove the CORS preflights.**
+
+- **Cause:** a global HTTP setup put the auth token header on *every*
+  request. The interceptor only stripped it for `*.cloudfront.net`
+  hosts, not for our custom CDN domains. So every template fetch, even
+  one served from the browser's disk cache, triggered an `OPTIONS`
+  preflight that was cached for only 10 minutes. On QA, preflights were
+  58% of template traffic.
+- **Fix:** drop the header on cross-origin `.html` and `.mustache`
+  requests only, keeping API authentication intact. I verified it in
+  real Chromium, original against patched. In production, `OPTIONS`
+  requests fell from 1.5 to 2.25 million a day to about 35,000, and
+  their charge from about $1.40 to $2.70 a day to about $0.04.
+
+**5. Fix broken references.** About 340,000 to 364,000 error responses a
+day, about 5% of requests, came from broken references. The biggest
+were 107,000 from `src="{{…}}"` sent literally where `ng-src` was
+needed, 71,000 for a missing icon font, and 26,000 for a favicon path
+nothing in the code references. I fixed the template bindings and the
+missing font.
+
+**A decision not to ship.** React's bundler renamed 75% of its 656 lazy
+chunks on any app change, because a chunk's hash covers the hashed
+names of the chunks it imports. I prototyped a stable shared-chunk
+layout, about 37 lines of Vite config, that kept all but 1 or 2 names
+stable. I dropped it: the risk and change surface were too large for
+the saving that was left.
+
+## The hardest parts
+
+**Keys that stay stable but are never stale.** A template's URL must
+change when anything it includes changes, and must not change
+otherwise. Hashing the include graph, with cycle handling, gave both.
+
+**Measuring without running up a bill.** The log data was there, but
+each query scanned about 10 GB, and an analytics console view can scan
+terabytes. So the case was built from free metrics, with a handful of
+approved queries.
+
+## Impact
+
+Each figure compares the **same weekdays**, because Monday and Tuesday
+run much heavier than Thursday and Friday. Figures were pulled on 5
+December 2026.
+
+| Measure (Thursday and Friday) | Before | After | Change |
+|---|---|---|---|
+| Data transfer | 2,130 GB (19 and 20 Nov) | 396 GB (3 and 4 Dec) | down 81% |
+| Requests | 13.74M (26 and 27 Nov) | 8.18M (3 and 4 Dec) | down 40% |
+| Error responses (4xx), share of requests | 4.3% (19 and 20 Nov) | 1.2% (3 and 4 Dec) | about 4% → about 1% |
+| CDN spend per day | $92.86 (19 and 20 Nov) | $26.46 (26 and 27 Nov) | down 72% |
+
+- The data-transfer drop came from compression, stable folders and the
+  bundle split, and was complete by 26 November.
+- The request drop came from the template keys and the preflight fix on
+  2 December. It holds on every matching day since, including against
+  the week before that (13.20M, down 38%) and on a Saturday (down 43%).
+- The cost drop was measured before the request fix. After it, the
+  request charge fell a further 41% or so, from $8.29 to $4.93 a day.
+
+## What I'd carry forward
+
+Look at the biggest object before tuning cache policy. Make
+content-addressed URLs the default for static assets. And treat paid
+log analytics as a budgeted tool.

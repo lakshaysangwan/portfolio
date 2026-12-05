@@ -1,0 +1,208 @@
+---
+title: "Moving a 16,800-file Spring Boot monolith from Java 8 to Java 17"
+description: "Upgraded the core platform on my own from Java 8 and an end-of-life Spring Boot to Java 17, across every production cluster. The same traffic now runs on about a third less CPU and a quarter less memory."
+date: 2026-11-25
+role: "Product Engineer"
+timeframe: "Jul to Nov 2026"
+stack: ["Java 17", "Spring Boot 2.7", "Maven", "MySQL Connector/J 8", "Jackson", "Gson", "Jersey", "Spring Cloud AWS", "GitHub Actions", "AWS ECS"]
+teamSize: 1
+category: "infra"
+impact: "Median CPU down 38% on the AWS production clusters, while traffic grew 9%"
+featured: true
+draft: false
+---
+
+## At a glance
+
+- I upgraded Digii's core platform on my own, from Java 8 and an
+  end-of-life Spring Boot to Java 17, the current long-term-support
+  Java, across every production cluster. Issues after the release were
+  fixed forward, with no rollback.
+- On the production clusters on AWS, the same traffic now runs on
+  **about a third less CPU** (a median drop of 38% across 9 clusters)
+  and **a quarter less memory**, even though traffic grew 9% over the
+  same period.
+- It opened the door to modern libraries and security patches the old
+  stack couldn't take.
+
+## Context
+
+Digiicampus, the core product, is a single multi-tenant Spring Boot monolith with an
+AngularJS and React front end. It serves many colleges from
+tenant-scoped databases and runs as one service per production cluster
+on AWS ECS.
+
+At the release commit, it had about 16,800 main Java files, 562 Spring
+REST controllers plus 103 Jersey resources, about 1,290 files importing
+`javax.*`, and an 18,000-test backend suite. The release touched 113
+files, and the dependency tree changed by 200 versions, with 65
+dependencies added and 19 removed.
+
+## Problem
+
+- Spring Boot 2.3.12 was end-of-life, and Java 8 blocked the libraries
+  and SDKs that needed a newer runtime. Every design had to work around
+  Java 8.
+- The build had drifted: no dependency rules, duplicate declarations,
+  and unused jars.
+- The test suite didn't start the Spring context (0 of 1,272 sampled
+  tests did), so a green build proved nothing about whether the app
+  would actually boot on the new stack.
+
+## Approach
+
+Three stages, each shipped on its own.
+
+1. **Build hygiene (July).** Maven Enforcer on the root POM with
+   `dependencyConvergence`, `banDuplicatePomDependencyVersions` and a
+   Maven floor of 3.6.0. That floor was chosen because seven CI jobs
+   install Maven from Debian, which ships exactly 3.6.0. I removed
+   unused jars (AspectJ tools, Quartz, Sentry) and moved the shared
+   modules' tests onto Spring Boot's starter, dropping mockito-all.
+   `requireUpperBoundDeps` was trialled and deliberately left off: it
+   had 26+ violations and would have blocked every PR.
+2. **MySQL driver (September).** Connector/J 5.1.49 to 8.0, released to
+   production on its own.
+3. **JDK 17 and Spring Boot 2.7.18 (released 25 November).** One release
+   to all 9 production clusters on AWS, with the rollback image recorded
+   in advance. The Azure-hosted production clusters moved to Java 17 as
+   well.
+
+**Verification.** A green build wasn't enough, because the suite
+doesn't start the Spring context. The real evidence was:
+
+- booting the actual app on QA;
+- a sweep of known error signatures across the QA logs, with production
+  still on Java 8 as the control group;
+- a `jdeps --jdk-internals` scan over all 475 jars;
+- a probe that ran the same JDBC calls against real MySQL under both
+  drivers, because an in-memory database can't reproduce driver
+  behaviour.
+
+## Implementation
+
+**A BOM-ordering trap.** An Azure SDK BOM imported ahead of Boot's
+parent silently pinned 2020-era Reactor, Micrometer, Jackson and Netty.
+The build and tests stayed green, but the app died at startup on
+missing classes. I imported the Reactor, Micrometer, Jackson and Netty
+BOMs ahead of it, each tied to Boot's own version property so they
+track future bumps.
+
+**Spring Boot 2.3 to 2.7 breaking changes.**
+
+- Circular references are banned by default since 2.6, and there was a
+  four-bean authentication cycle. I allowed it explicitly and kept the
+  cycle refactor out of the upgrade.
+- Since 2.6 the default path matcher breaks the SPA catch-all route, so
+  I pinned the Ant matcher.
+- `@EnableAsync` was calling a bean method on the wrong instance, which
+  stopped every container from starting. Splitting the async
+  configuration fixed it.
+- Spring Cloud AWS became awspring 2.4: a package rename across 37 SQS
+  listeners and the producers. I chose it over awspring 3, which needs
+  Boot 3 and AWS SDK v2, a far larger rewrite.
+- The Jersey upgrade stopped bringing in the JAXB provider that XML
+  endpoints rely on. I registered it explicitly so those endpoints keep
+  serving XML.
+
+**A silent Spring 5.3 change.** A blank non-String `@RequestParam` now
+returns 400 where 5.2 bound `null`. About 1,070 call sites matched, and
+268 of them take values the UI sends blank. A 400 logs nothing at
+ERROR, so logs alone would never have shown it. I confirmed the
+mechanism in the two spring-web jars and added a compatibility binder
+with a test.
+
+**JDK 17 strong encapsulation, without a single `--add-opens`.**
+
+- Lombok moved to 1.18.30, since versions below 1.18.22 can't patch
+  javac on 17.
+- A JAXB implementation pulled in transitively reflected on
+  `ClassLoader.defineClass`, which is fatal from Java 16 and took the
+  whole servlet down. I pinned a safe version.
+- Reflection in a time utility was narrowed to the fields it actually
+  needs.
+
+**MySQL Connector/J 8.** Three behaviour changes bit:
+
+- generated keys come back as `BigInteger`, so `(long)` casts threw
+  `ClassCastException` at 12 sites;
+- `getString()` on a DATETIME drops the trailing `.0`;
+- a TIME of `24:00:00`, which 5.1 silently normalised, now arrives raw
+  and `LocalTime` rejects it.
+
+I fixed each, added a contract test that greps for regressions, and
+pinned the driver at 8.0.33. A newer driver was tried and reverted,
+because it drops support for the MySQL 8.0 servers in use.
+
+**Gson on Java 17.** Plain Gson has no `java.time` adapters and reflects
+into JDK internals, which Java 16+ refuses. The failures were silent:
+writes failed inside catch blocks, so an audit row or a notification
+was dropped without a 500. I built one shared Gson setup for the whole
+codebase:
+
+- It writes ISO-8601, and permanently reads the old Java 8 reflective
+  shape too, because queue messages and database rows written by the
+  old build still exist.
+- It covers every public `java.time` type, with a guard test that walks
+  the JDK's own type list.
+- 84 tests, including 36 that replay 24 anonymised real stored rows. A
+  full read of every old-format row on QA gave 0 failures.
+- A contract test bans new raw `GsonBuilder`s outside the shared
+  utility.
+
+**Jackson 2.13 refuses Joda-Time without a module.** That broke a whole
+events module, with 400s and truncated 200s and nothing logged at
+ERROR. Adding `jackson-datatype-joda` fixed it, since Boot's
+object-mapper builder then registers it for MVC, Jersey and
+`RestTemplate`. A test fails without it.
+
+**Delivery.** Seven deploy workflows moved to JDK 17 in the release
+merge.
+
+## The hardest parts
+
+**Failures that don't log.** The worst breaks (blank-parameter 400s,
+Gson writes dropped inside catch blocks, truncated Joda responses)
+never reach ERROR. Each one was found by reading the framework source
+and diffing behaviour, not by watching logs.
+
+**Data written by Java 8 must stay readable forever.** Serialised dates
+and zone offsets in old rows and in-flight queue messages forced a
+reader that accepts both formats, proven against real stored data
+rather than fixtures.
+
+**Fixing forward.** After the release, a 2017 payment-gateway checksum
+library turned out to call `sun.misc.BASE64Encoder`, which was removed
+in Java 9. What caught it was a scheduled job: it collects every 400,
+500 and exception from the production logs, groups them into
+categories, and has an LLM judge whether each category is caused by our
+code or by something outside it. The checksum
+failures came back as ours. I replaced the jar with the vendor's
+maintained library and cross-checked 240 of 240 signatures against the
+old one. Two other issues were fixed the day after the release. No
+rollback was needed.
+
+## Impact
+
+Live on every production cluster: all 9 on AWS since 25 November 2026,
+and the Azure-hosted clusters too. The figures below are measured on the
+AWS clusters only, comparing business hours (Monday to Friday, 10:00 to
+18:00 IST) in the week before the release with the week after.
+
+| Measure | Change |
+|---|---|
+| CPU, median across 9 production clusters | down 38% |
+| Memory, median across the same clusters | down 25% |
+| Request volume, median | up 9% |
+| CPU on the three busiest clusters | 44.6% → 16.7%, 34.1% → 15.5%, 33.2% → 24.7% |
+
+A tenth, non-production beta cluster is left out, because its traffic
+tripled in the same window. Traffic also shifted on some clusters
+between the two weeks, so this is a before-and-after comparison, not a
+controlled experiment.
+
+## What I'd carry forward
+
+Standardise the build before you change the runtime. Test a serializer
+against real stored data, not freshly written fixtures. And expect
+payment and crypto libraries to be where a JDK upgrade breaks.
