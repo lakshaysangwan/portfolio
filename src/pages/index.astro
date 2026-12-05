@@ -2,6 +2,7 @@
 import Base from '../layouts/Base.astro';
 import Card from '../components/Card.astro';
 import { getCollection } from 'astro:content';
+import { sortByProjectOrder } from '../lib/project-order';
 
 const allWork = await getCollection('work', (e) => !e.data.draft);
 const allProjects = await getCollection('projects', (e) => !e.data.draft);
@@ -11,9 +12,9 @@ const featuredWork = allWork
   .sort((a, b) => b.data.date.getTime() - a.data.date.getTime())
   .slice(0, 3);
 
-const featuredProjects = allProjects
-  .filter((e) => e.data.featured)
-  .slice(0, 2);
+const featuredProjects = sortByProjectOrder(
+  allProjects.filter((e) => e.data.featured),
+).slice(0, 2);
 
 const personJsonLd = JSON.stringify({
   '@context': 'https://schema.org',

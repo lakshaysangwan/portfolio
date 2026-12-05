@@ -1,20 +1,38 @@
 ---
 name: "Docukit"
-tagline: "A privacy-first PDF and image toolkit that runs entirely in your browser."
-stack: ["Astro", "React", "pdf-lib", "qpdf-wasm", "Cloudflare Pages"]
+tagline: "Private PDF and image tools that do the work in your browser, plus view-once links encrypted before they leave it."
+stack: ["Astro", "React", "pdf-lib", "PDF.js", "qpdf-wasm", "Web Crypto", "Cloudflare Pages", "Playwright"]
 status: "live"
 liveUrl: "https://docukit.uk"
-codeUrl: null
+codeUrl: "https://github.com/lakshaysangwan/DocuKit"
 featured: true
 draft: false
 ---
 
 ## What it does
 
-Merge, split, compress, and convert PDFs and images. Every operation
-runs client-side, so no file ever leaves your browser. No server, no
-uploads, no tracking. You could pull the network cable after the page
-loads and every tool would still work.
+Merge, split, compress, crop, redact, sign, watermark and convert PDFs
+and images. Every one of these tools runs client-side, so your files
+never leave your browser. No uploads, no accounts, no usage limits.
+
+Since launch it has grown into:
+
+- **Over 20 core tools**, including permanent redaction, digital
+  signatures with a PFX certificate, removing PDF metadata, blurring
+  faces and number plates, and turning a photo of a signature into a
+  transparent PNG.
+- **Task pages for what people actually search.** Compressing a PDF
+  to 200 KB, sizing photos and signatures for exam forms (JEE, NEET,
+  UPSC, SSC, IBPS), watermarking an Aadhaar or passport copy, and
+  phone photos to PDF.
+- **View-Once links and one-time notes.** Send a photo or a short note
+  through a link that opens once. This is the only part of Docukit
+  with a server, and the server only ever stores ciphertext (see
+  below).
+- **Plain-language guides** on permanently redacting a PDF, JPG vs PNG,
+  and how WhatsApp's View Once differs from a view-once link.
+
+It's open source under the MIT licence.
 
 ## Why I built it
 
@@ -33,8 +51,8 @@ learn Astro properly.
 where interactivity is actually needed (the tool UIs). This keeps the
 homepage near-zero JS.
 
-**pdf-lib for most PDF operations.** Pure JavaScript, no WebAssembly
-overhead for the common cases.
+**pdf-lib for most PDF operations, PDF.js for rendering.** Pure
+JavaScript for the common cases, no WebAssembly overhead.
 
 **qpdf-wasm for encryption.** This was the interesting decision.
 pdf-lib's encryption support had a subtle bug with certain PDF
@@ -42,17 +60,39 @@ structures, which manifested as corrupted output on encrypted files.
 After a couple of days of debugging I switched encryption-only flows
 to qpdf compiled to WebAssembly. Slower to load, but correct.
 
-**Cloudflare Pages.** Static hosting, free tier, global edge.
-Deployment is `git push`.
+**View-Once: the server never sees the key.** The image or note is
+encrypted in the browser with AES-256-GCM. The key lives in the part
+of the link after `#`, which browsers never send to a server.
+Cloudflare Pages Functions store only the ciphertext in KV, with an
+expiry, and delete it on the first read. An optional password is
+mixed into the key with PBKDF2 (600,000 rounds) and checked locally
+before any request is made, so a wrong password never uses up the
+view.
+
+**A test gate across three browser engines.** Over a thousand unit
+tests and over a thousand end-to-end tests across Chromium, Firefox
+and WebKit, plus phone emulation and visual checks. After a release
+goes live, the same specs run against the production site.
+
+**Cloudflare Pages.** Static hosting with a few Functions for the
+view-once API. Deployment is `git push`.
 
 ## What I learned
 
 - Picking the "popular" library isn't always right. pdf-lib is great
   for 95% of what Docukit does. For the last 5% I needed something else,
   and qpdf-wasm was only the right answer after the first answer failed.
-- Client-side-only as a marketing position actually resonates with
-  people. The "no uploads" line gets more clicks than any feature
-  description.
+- **Search data tells you what to build.** Search Console showed that
+  about nine in ten search clicks went to the View-Once page, and
+  about three in four came from phones. That reordered the roadmap:
+  more view-once options, task pages written in the words people
+  search with, and a round of fixes for touch scrolling and tap
+  targets on phones.
+- **Say exactly what's true.** "No uploads" stopped being accurate
+  the day View-Once shipped, so the copy changed to "Your files stay
+  in your browser" for the tools, and each view-once page now states
+  that the server holds an encrypted copy and that screenshots can't
+  be blocked.
 - SEO for a utility site is its own discipline. Structured data,
   sitemap submission, and tool-specific landing pages moved the needle
   more than content marketing would have.
