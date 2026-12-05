@@ -1,0 +1,99 @@
+---
+// Appraisal engine: policy to activation, the running cycle, and system KPIs frozen at close.
+---
+
+<div class="dg-scroll">
+  <svg viewBox="0 0 680 384" role="img" aria-labelledby="appraisal-dg-title appraisal-dg-desc" class="dg">
+    <title id="appraisal-dg-title">How an appraisal cycle runs</title>
+    <desc id="appraisal-dg-desc">
+      An admin sets a policy. Activating a cycle runs a fast synchronous validation, then async event listeners
+      generate the roster, set up scoring tiers and take metric snapshots. While the cycle runs, a daily scheduled
+      job opens and closes review windows, and reminders are deduplicated with a per-cycle Redis cooldown. Metric
+      providers in six other modules (attendance, leave, student feedback, gradebook, teaching completion and exams)
+      feed the system KPIs, and their values are snapshotted when the cycle closes.
+    </desc>
+    <defs>
+      <marker id="appraisal-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 0 L 10 5 L 0 10 z" class="dg-head" />
+      </marker>
+    </defs>
+
+    <!-- Lane 1: setup and activation -->
+    <text x="0" y="14" class="dg-lane">SETUP AND ACTIVATION</text>
+    <rect x="0" y="26" width="200" height="76" rx="6" class="dg-box" />
+    <text x="100" y="54" class="dg-t">Admin policy</text>
+    <text x="100" y="74" class="dg-s">KPIs, weightage,</text>
+    <text x="100" y="90" class="dg-s">rating scales</text>
+
+    <rect x="240" y="26" width="200" height="76" rx="6" class="dg-box" />
+    <text x="340" y="54" class="dg-t">Activate the cycle</text>
+    <text x="340" y="74" class="dg-s">fast synchronous</text>
+    <text x="340" y="90" class="dg-s">validation</text>
+
+    <rect x="480" y="26" width="200" height="76" rx="6" class="dg-box dg-hot" />
+    <text x="580" y="46" class="dg-t">Async event listeners</text>
+    <text x="580" y="64" class="dg-s">roster generation,</text>
+    <text x="580" y="79" class="dg-s">scoring tiers,</text>
+    <text x="580" y="94" class="dg-s">metric snapshots</text>
+
+    <line x1="200" y1="64" x2="238" y2="64" class="dg-line" marker-end="url(#appraisal-arrow)" />
+    <line x1="440" y1="64" x2="478" y2="64" class="dg-line" marker-end="url(#appraisal-arrow)" />
+
+    <line x1="0" y1="124" x2="680" y2="124" class="dg-sep" />
+
+    <!-- Lane 2: while the cycle runs -->
+    <text x="0" y="150" class="dg-lane">WHILE THE CYCLE RUNS</text>
+    <rect x="0" y="164" width="200" height="76" rx="6" class="dg-box" />
+    <text x="100" y="192" class="dg-t">Daily scheduled job</text>
+    <text x="100" y="212" class="dg-s">opens and closes</text>
+    <text x="100" y="228" class="dg-s">review windows</text>
+
+    <rect x="240" y="164" width="200" height="76" rx="6" class="dg-box" />
+    <text x="340" y="192" class="dg-t">Reviews</text>
+    <text x="340" y="212" class="dg-s">self, manager and peer,</text>
+    <text x="340" y="228" class="dg-s">sequential or parallel</text>
+
+    <rect x="480" y="164" width="200" height="76" rx="6" class="dg-box" />
+    <text x="580" y="192" class="dg-t">Reminders</text>
+    <text x="580" y="212" class="dg-s">deduped by a per-cycle</text>
+    <text x="580" y="228" class="dg-s">Redis cooldown</text>
+
+    <line x1="200" y1="202" x2="238" y2="202" class="dg-line" marker-end="url(#appraisal-arrow)" />
+    <line x1="480" y1="202" x2="442" y2="202" class="dg-line" marker-end="url(#appraisal-arrow)" />
+
+    <line x1="0" y1="262" x2="680" y2="262" class="dg-sep" />
+
+    <!-- Lane 3: system KPIs and close -->
+    <text x="0" y="288" class="dg-lane">SYSTEM KPIS AND CLOSE</text>
+    <rect x="0" y="302" width="290" height="76" rx="6" class="dg-box" />
+    <text x="145" y="330" class="dg-t">Metric providers in 6 modules</text>
+    <text x="145" y="350" class="dg-s">attendance, leave, student feedback,</text>
+    <text x="145" y="366" class="dg-s">gradebook, teaching completion, exams</text>
+
+    <rect x="330" y="302" width="150" height="76" rx="6" class="dg-box" />
+    <text x="405" y="330" class="dg-t">System KPIs</text>
+    <text x="405" y="350" class="dg-s">score themselves</text>
+    <text x="405" y="366" class="dg-s">from live data</text>
+
+    <rect x="520" y="302" width="160" height="76" rx="6" class="dg-box dg-hot" />
+    <text x="600" y="330" class="dg-t">Cycle close</text>
+    <text x="600" y="350" class="dg-s">values snapshotted,</text>
+    <text x="600" y="366" class="dg-s">scores can't move</text>
+
+    <line x1="290" y1="340" x2="328" y2="340" class="dg-line" marker-end="url(#appraisal-arrow)" />
+    <line x1="480" y1="340" x2="518" y2="340" class="dg-line" marker-end="url(#appraisal-arrow)" />
+  </svg>
+</div>
+
+<style>
+  .dg-scroll { overflow-x: auto; }
+  .dg { display: block; width: 100%; min-width: 540px; height: auto; font-family: inherit; }
+  .dg-box { fill: var(--bg); stroke: var(--border); stroke-width: 1.5; }
+  .dg-hot { stroke: var(--accent); }
+  .dg-t { fill: var(--text); font-size: 13px; font-weight: 600; text-anchor: middle; }
+  .dg-s { fill: var(--text-muted); font-size: 11.5px; text-anchor: middle; }
+  .dg-lane { fill: var(--accent); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; }
+  .dg-line { stroke: var(--text-muted); stroke-width: 1.5; fill: none; }
+  .dg-head { fill: var(--text-muted); }
+  .dg-sep { stroke: var(--border); stroke-dasharray: 4 4; }
+</style>

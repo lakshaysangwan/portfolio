@@ -7,7 +7,7 @@ timeframe: "Aug to Oct 2026"
 stack: ["Java 21", "Spring Boot 3.2", "JPA / Hibernate", "MySQL", "React 19", "Vite", "Google Calendar API", "OAuth", "Playwright"]
 teamSize: 1
 category: "product"
-impact: "Live in production; screens load in 10 to 35 ms on a year of data"
+impact: "Live in production; screens load in 10 to 35 ms on a test year of data"
 featured: false
 draft: false
 ---
@@ -45,7 +45,8 @@ Most of the time was in meetings, so the core of it is a Google
 Calendar import. Events land in a review queue, the system guesses the
 college and module from the event title, and nothing is saved until the
 user confirms. Manual logging covers everything else. Every report is
-limited to the viewer's reporting tree.
+limited to the viewer's reporting tree, so a manager sees their own
+team.
 
 ## Implementation
 

@@ -4,7 +4,7 @@ description: "Built the platform's consent layer for India's data-protection law
 date: 2026-08-24
 role: "Product Engineer"
 timeframe: "Jun to Aug 2026"
-stack: ["Java", "Spring Boot", "Servlet filters", "MySQL", "Redis", "SQS", "commonmark", "jsoup", "React 19", "AngularJS"]
+stack: ["Java", "Spring Boot", "Servlet filters", "MySQL", "Redis", "SQS", "Outline", "commonmark", "jsoup", "React 19", "AngularJS"]
 teamSize: 1
 category: "architecture"
 impact: "A consent check on every request that costs two cache reads"
@@ -132,7 +132,7 @@ on each page.
   in the schema.
 - One consent record per user per version, holding accept or decline
   and the client IP. An acceptance also records a millisecond timestamp
-  and the platform. It's an upsert, so a decline can later become an
+  and the platform. A decline leaves them empty. It's an upsert, so a decline can later become an
   accept. The first design was append-only, and I changed it for
   exactly that reason.
 - Records are kept for a minimum of 7 years, with no purge path.
@@ -161,8 +161,9 @@ on each page.
 
 ### Extending it to the recruitment service (October 2026)
 
-- Candidates accept a recruitment-specific policy, refreshed every 3
-  hours, before their first write. If that policy can't be loaded, the
+- Candidates accept a recruitment-specific policy, kept in its own
+  collection in the same authoring tool and refreshed every 3 hours,
+  before their first write. If that policy can't be loaded, the
   candidate gate stays open and the policy endpoint answers 503, so
   applicants aren't locked out.
 - For staff, the service checks their consent status through a monolith
@@ -170,11 +171,20 @@ on each page.
 
 ## The hardest parts
 
+**A check on every request that costs nothing.** Gating every write
+means a lookup on every request, for every user, at every college.
+Caching what the user did, not the verdict, means a new policy touches
+two keys per college instead of one key per user.
+
 **Failing closed without locking people out.** Any unexpected error
 refuses the write, but a user who can't accept the policy can't do
 anything at all. So the accept, decline, status, active-version and
 logout routes are allowed by exact method and path, and nothing else
 gets through.
+
+**One policy for every client.** Rendering and sanitizing once on the
+server means both web front ends, and any client reading the policy
+endpoint, show the same safe HTML.
 
 **Policy edits can't change what someone accepted.** A published
 version is never edited. Legal publishing a change creates a new

@@ -12,6 +12,15 @@ featured: false
 draft: false
 ---
 
+## At a glance
+
+- I cut over $3,400 a year from ElastiCache by auditing 15+ Redis
+  clusters.
+- Every cluster on Redis 6.2.6 moved to 7.1.0, clear of AWS Extended
+  Support charges.
+- Several oversized clusters moved to smaller instances, based on 30
+  days of usage data.
+
 ## Context
 
 Digiicampus runs 15+ ElastiCache Redis clusters in production. Each
@@ -27,8 +36,8 @@ as one of the larger line items.
 I had to find which clusters were oversized, which would start paying
 Extended Support fees, and whether the application used Redis in ways
 that wasted memory or CPU. Downsizing on a guess risks a cluster that
-can't take the Monday morning peak, so every sizing decision needed 30
-days of data behind it.
+can't handle peak load, so every sizing decision needed 30 days of data
+behind it.
 
 ## Approach
 

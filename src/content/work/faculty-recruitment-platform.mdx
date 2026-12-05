@@ -12,6 +12,18 @@ featured: true
 draft: false
 ---
 
+import Diagram from '../../components/Diagram.astro';
+import RecruitmentArchitectureDiagram from '../../components/diagrams/RecruitmentArchitectureDiagram.astro';
+
+## At a glance
+
+- I built faculty hiring for colleges on my own, from job posting to
+  offer letter and the handoff into the staff system, as a new service
+  with its own public careers site.
+- The first version was built in about 4 weeks, and both the service and
+  the candidate portal are live in production.
+- It was the company's first Spring Boot 4 and Java 25 service.
+
 ## Context
 
 Colleges hire faculty through a long, approval-heavy process. A job
@@ -86,6 +98,10 @@ configuration, so later edits never change a live posting.
 Everything writes to an activity and audit log, and about 19
 transactional emails are rendered with Thymeleaf and sent through the
 company's central notifications service.
+
+<Diagram caption="Three ways in, one service on ECS, and the systems it calls. Staff tokens are checked offline against the monolith's JWKS endpoint.">
+  <RecruitmentArchitectureDiagram />
+</Diagram>
 
 ## Implementation
 

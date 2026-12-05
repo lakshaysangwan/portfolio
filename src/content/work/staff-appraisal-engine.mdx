@@ -12,6 +12,20 @@ featured: true
 draft: false
 ---
 
+import Diagram from '../../components/Diagram.astro';
+import AppraisalFlowDiagram from '../../components/diagrams/AppraisalFlowDiagram.astro';
+
+## At a glance
+
+- I built, on my own, a staff-appraisal module that runs the whole
+  review cycle from one policy an admin sets: who is reviewed, by whom,
+  when, and the final score.
+- Some KPIs score themselves from live data in six other modules:
+  attendance, leave, student feedback, gradebook, classroom teaching
+  completion and exams.
+- Scores can't move after a cycle closes, because policies and metric
+  values are snapshotted.
+
 ## Context
 
 Institutions appraise their staff on KPIs, with self, manager and peer
@@ -68,6 +82,10 @@ completion and exams.
 Around that sit 15 lifecycle email notifications, a staff UI in React
 (~140 files: 17 routes, 14 pages, 21 modals), and a small bridge into the
 legacy AngularJS portal.
+
+<Diagram caption="Activation validates fast and hands the heavy work to async listeners. System KPIs are fed by other modules and frozen at close.">
+  <AppraisalFlowDiagram />
+</Diagram>
 
 ## Implementation
 

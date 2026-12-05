@@ -85,8 +85,8 @@ the [platform-wide id work](/work/ff1-format-preserving-encryption).
 
 **PDF.** Generated in the browser with jsPDF, with the QR code on it.
 Certificate previews use pdf.js, because Android Chrome doesn't render
-PDFs inline. I built that into the app's shared PDF
-preview component, which fixed every PDF preview in the product. The
+PDFs inline. I built that into the app's shared PDF preview component,
+so every PDF preview in the product now works on Android. The
 pdf.js worker failed when loaded from the CDN, because of the MIME type
 the CDN sends for `.mjs` files, so it's inlined into the bundle.
 
@@ -96,5 +96,5 @@ e-portfolio card.
 
 ## Impact
 
-Live in production behind a per-college toggle. It's 5 endpoints and
-one configuration table.
+Live in production behind a per-college toggle. It's 5 endpoints, one
+configuration table and feature-flag seeding.

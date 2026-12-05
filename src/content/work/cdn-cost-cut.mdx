@@ -1,6 +1,6 @@
 ---
 title: "Cutting CloudFront spend 72% with build-time gzip and deploy-stable URLs"
-description: "Cut the web app's CloudFront bill from about $93 to about $26 a day. The main JavaScript download went from 20.8 MB to 5.6 MB, and asset URLs stopped changing on every deploy."
+description: "Cut the web app's CloudFront bill from about $93 to about $26 a day. The JavaScript a browser downloads on first load went from 20.8 MB to about 735 KB, and asset URLs stopped changing on every deploy."
 date: 2026-12-02
 role: "Product Engineer"
 timeframe: "Nov to Dec 2026"
@@ -14,18 +14,20 @@ draft: false
 
 ## At a glance
 
-- Daily CloudFront spend fell from about $93 to about $26 within a week
-  (down 72%, comparing the same weekdays).
+- I cut the web app's daily CloudFront bill by about 72% within a week,
+  from about $93 to about $26 on matching weekdays, without changing how
+  the product behaves.
 - The CDN serves 81% less data and about 40% fewer requests.
-- The main JavaScript download went from 20.8 MB to 5.6 MB.
+- The JavaScript a browser downloads on first load went from 20.8 MB to
+  about 735 KB gzipped.
 - Errors from broken image and font references fell from about 4% of
   requests to about 1%.
 
 ## Context
 
 One CloudFront distribution serves the Digiicampus front end, an
-AngularJS app and a React app, for every college on the shared domain
-and on several custom domains. Production deploys run nightly.
+AngularJS app and a React app, for the colleges on the shared
+Digiicampus domain and on several custom domains. Production deploys run nightly.
 
 ## Problem
 
@@ -65,15 +67,18 @@ files keeps the same folder name, so browsers and the edge keep their
 copies.
 
 **Splitting the React bundle.** The single entry bundle became a vendor
-chunk plus per-route lazy chunks. The first load is now about 735 KB
-gzipped.
+chunk plus lazy per-route chunks, live from 25 November. The first load
+is now about 735 KB gzipped instead of 20.8 MB, and each page fetches
+only the code it uses.
 
-**A key per AngularJS template.** After the first fixes, the app's
-`.html` templates were 41 to 44% of all requests, about 2 million edge
-misses a day. Of 2,479 template files, only 114 (4.6%) changed in the
-previous 90 days, but at least one changed on 52 of those days. One hash for the whole template tree would have changed
-every URL on most nights, so each template gets its own key and is
-served from `ng-tpl/<key>/<path>`. One build step computes the keys and
+**A key per AngularJS template.** On 26 November, after the first
+fixes, the app's `.html` templates were 41 to 44% of all requests,
+about 2 million edge misses a day. Of 2,479 template files, only 114
+(4.6%) changed in the previous 90 days, but templates changed on 52 of
+those days, a median of 2 files a day. One hash for the whole tree would
+have changed every URL on most nights and saved perhaps a quarter of the
+requests. A key per template keeps the other 95% stable, and each
+template is served from `ng-tpl/<key>/<path>`. One build step computes the keys and
 writes a manifest, and the upload publishes only from that manifest.
 The key also includes a fingerprint of 15 build-tool packages, so a
 minifier upgrade re-keys everything and an unrelated dependency bump
@@ -84,10 +89,12 @@ template URLs.
 token header to every request. It stripped the header for
 `*.cloudfront.net` hosts, but not for our custom CDN domains. So every
 template fetch, even one served from disk cache, sent an `OPTIONS`
-preflight first, cached for only 10 minutes. I dropped the header on
-cross-origin `.html` and `.mustache` requests only. `OPTIONS` requests
-fell from 1.5 to 2.25 million a day to about 35,000, and their charge
-from $1.40 to $2.70 a day to about $0.04.
+preflight first, cached for only 10 minutes. On QA, preflights were 58%
+of template traffic. I dropped the header on cross-origin `.html` and
+`.mustache` requests only, so API calls keep their authentication.
+`OPTIONS` requests fell from 1.5 to 2.25 million a day to about 35,000,
+and their charge from $1.40 to $2.70 a day ($31.85 in November) to
+about $0.04.
 
 **Broken references.** About 5% of requests, 340,000 to 364,000 a day,
 were errors from broken references. The largest groups were 107,000
@@ -108,14 +115,15 @@ its own file, editing a nested partial would leave every parent's URL
 unchanged, and browsers would keep serving stale parents. So a key is
 the hash of the template's source plus the keys of everything it
 includes. Include cycles exist, so they are collapsed first with
-Tarjan's strongly-connected-components algorithm. Editing one nested
-template changes exactly the keys of the templates that include it: 9
-in the test case.
+Tarjan's strongly-connected-components algorithm. In a test, editing
+one nested template moved exactly 9 keys.
 
 ## Impact
 
 Monday and Tuesday traffic is much heavier than Thursday and Friday, so
 every figure compares Thursday and Friday with Thursday and Friday.
+Traffic figures use IST days and cost figures use UTC days, all pulled
+on 5 December 2026.
 
 | Measure | Before | After | Change |
 |---|---|---|---|
@@ -124,10 +132,20 @@ every figure compares Thursday and Friday with Thursday and Friday.
 | Error responses (4xx), share of requests | 4.3% (19 and 20 Nov) | 1.2% (3 and 4 Dec) | |
 | CDN spend per day | $92.86 (19 and 20 Nov) | $26.46 (26 and 27 Nov) | down 72% |
 
-The data-transfer and cost drops come from gzip, the stable folders and
-the bundle split. The request drop comes from the template keys and the
-preflight fix, which went live on 2 December. After that, the request
-charge fell another ~41%, from $8.29 to $4.93 a day.
+The data-transfer drop, from about 1,065 GB to 198 GB a day, comes from
+gzip, the stable folders and the bundle split, and was complete by 26
+November.
+
+The request drop comes from the template keys and the preflight fix,
+which went live on 2 December. It has held on every matching day since:
+8.18M is down 38% against 13.20M two weeks earlier, and Saturday 5
+December up to 18:00 saw 2.01M requests against 3.53M over the same
+hours a week earlier, down 43%. The 4xx rate was 1.22% on 5 December.
+
+The cost drop was measured before the request fix. The worst day in the
+baseline week cost $148.53 (Tuesday 17 November). After 2 December, the
+request charge fell a further ~41%, from $8.29 to $4.93 a day, mostly
+because the preflights disappeared.
 
 ## What I'd carry forward
 
