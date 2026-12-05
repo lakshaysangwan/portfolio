@@ -12,37 +12,31 @@ draft: false
 ## What it does
 
 Crawls Careers360 for Indian college listings (names, locations,
-courses, fee structures) and persists them into a local MySQL
-database for further analysis. REST APIs expose the scraped data.
+courses and fee structures), stores them in a local MySQL database, and
+serves them through REST APIs.
 
 ## Why I built it
 
-This is one of my earliest Spring Boot projects. I wanted to learn the
-framework properly (JPA entities, repositories, service layers, REST
-controllers), and scraping a data source with real-world messiness
-was more interesting than building a TODO app.
+It's one of my first Spring Boot projects. I wanted to learn JPA
+entities, repositories, service layers and REST controllers on data
+messier than a TODO app.
 
 ## Stack & decisions
 
-**Spring Boot + JPA.** The whole point was to learn these. I modeled
-colleges and courses as entities with relationships, wrote queries
-through the repository layer, and exposed read endpoints through
-controllers.
+**Spring Boot and JPA.** Colleges and courses are entities with
+relationships, queried through repositories and exposed through
+read-only endpoints.
 
-**Jsoup.** Standard choice for HTML parsing in the JVM world. Selector
-syntax that looks like CSS, forgiving about malformed markup.
+**Jsoup** for HTML parsing, with CSS-style selectors and tolerance for
+broken markup.
 
-**MySQL.** Local database, no cloud involved. For a learning project,
-simplicity wins.
+**MySQL**, running locally.
 
 ## What I learned
 
-This project is archived now. It's a snapshot of where I was a few
-years ago, not something I'd ship today. Looking back, the things I'd
-do differently are the usual "early Spring Boot" lessons: less logic
-in controllers, more defensive handling of the source site's HTML
-changes, and rate-limiting that respects the source.
+It's archived, and I wouldn't write it this way today. I'd keep logic
+out of the controllers, handle changes to the source site's HTML more
+defensively, and rate-limit requests to the source.
 
-I keep it up because it's an honest record of how I learned Spring,
-and because the next time I need to scrape something, starting from a
-working project is faster than starting from a tutorial.
+I keep it public as a record of how I learned Spring, and as a working
+starting point the next time I need a scraper.

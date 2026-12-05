@@ -4,7 +4,7 @@ description: "Replaced sequential integer IDs across a multi-tenant platform wit
 date: 2025-09-01
 role: "Product Engineer"
 timeframe: "2025"
-stack: ["Java", "Spring Boot", "AWS SSM", "MySQL"]
+stack: ["Java", "Spring Boot", "Jackson", "MySQL"]
 teamSize: 1
 category: "security"
 impact: "Platform-wide ID obfuscation"
@@ -14,93 +14,69 @@ draft: false
 
 ## Context
 
-Digiicampus is a multi-tenant platform serving educational institutions.
-Every resource (students, attendance records, courses, fee receipts) is
-identified by an auto-increment integer primary key. These IDs show up in
-URLs, API responses, and exported reports.
+Every Digiicampus resource (students, attendance records, courses, fee
+receipts) has an auto-increment integer key, and those IDs appear in
+URLs, API responses and exported reports.
 
-Sequential IDs leak information. A tenant admin seeing `/students/4821`
-knows roughly how many students exist. A malicious actor with one valid
-ID can enumerate nearby ones. Worse, the growth rate of IDs over time
-reveals business metrics no customer should be able to infer.
+Sequential IDs leak information. `/students/4821` tells a tenant admin
+roughly how many students exist, one valid ID lets an attacker try its
+neighbours, and the rate at which IDs grow reveals business numbers.
 
 ## Problem
 
-The goal: replace every outward-facing integer ID with an obfuscated form
-that is:
+Every outward-facing integer ID needed an obfuscated form that is:
 
-1. **Non-enumerable.** `4821` and `4822` should look unrelated.
-2. **Referentially stable.** The same input must always map to the same output.
-3. **Schema-compatible.** No migration of primary key columns, no foreign key rewrites.
-4. **Query-compatible.** The encrypted form must round-trip cleanly at the service boundary.
-5. **Tenant-scoped.** Two tenants with the same internal ID must see different external IDs.
+1. **Non-enumerable:** `4821` and `4822` look unrelated.
+2. **Stable:** the same input always gives the same output.
+3. **Schema-compatible:** no changes to primary or foreign keys.
+4. **Reversible** at the service boundary.
+5. **Tenant-scoped:** the same internal ID looks different to each
+   tenant.
 
-UUIDs were ruled out: they would require touching every table, every
-foreign key, and every integration. Base64 of an HMAC was ruled out as
-not reversible. Simple XOR with a static key was ruled out as trivially
-breakable given a few known plaintext/ciphertext pairs.
+UUIDs would have meant changing every table, foreign key and
+integration. An HMAC can't be reversed. XOR with a static key breaks
+after a few known pairs.
 
 ## Approach
 
-I chose **FF1 (Format-Preserving Encryption)** from NIST SP 800-38G.
-FF1 is an AES-based cipher that encrypts values while preserving their
-domain: a 10-digit number encrypts to another 10-digit number, a
-hex-string to another hex-string of equal length. This meant:
+I used **FF1 format-preserving encryption** (NIST SP 800-38G). It's
+AES-based, and its output stays in the input's domain: a 10-digit
+number encrypts to another 10-digit number.
 
-- No schema changes. IDs stay `BIGINT` in the database.
-- No migration. Encryption happens at the controller boundary.
-- Deterministic. Same input + same key = same output, so caching and
-  idempotency work unchanged.
+- IDs stay `BIGINT` in the database, so there's no migration.
+- Encryption happens only at the controller boundary.
+- It's deterministic, so caching and idempotency keep working.
+- The FF1 tweak is derived from the tenant ID, so each tenant sees
+  different external IDs from a single key.
 
-**Key architecture:**
-
-- Master key stored in **AWS SSM Parameter Store** (SecureString).
-- Loaded once at application startup, cached in memory.
-- Tenant-specific tweaks derived from tenant ID, so the same numeric ID
-  encrypts differently for each tenant. This is FF1's native mechanism
-  for domain separation; no key-per-tenant required.
-
-**Integration points:**
-
-- A centralized obfuscation utility, adopted org-wide.
-- Jackson serializers/deserializers applied at the controller layer, so
-  request/response DTOs automatically encrypt on the way out and decrypt
-  on the way in.
-- Internal service-to-service calls use raw IDs; encryption is a
-  boundary concern, not a persistence concern.
+It's built as one shared obfuscation utility. Jackson serializers and
+deserializers on the controller layer encrypt IDs in responses and
+decrypt them in requests. Service-to-service calls keep raw IDs.
 
 ## Implementation
 
-The trickiest parts weren't the crypto. They were the edges:
+- **Legacy endpoints** accepted both raw and encrypted IDs during the
+  rollout, with a flag to require encrypted IDs later.
+- **Exports:** some reports feed internal systems that expect raw IDs,
+  and others go to users. The serializer sits on the API boundary, so
+  internal paths are unaffected.
+- **Reporting queries** didn't change. The database never sees an
+  encrypted ID.
+- **URLs:** a numeric ID encrypts to a numeric ID, so there's no base64
+  padding or special characters.
 
-- **Legacy endpoints** that accepted raw integer IDs had to keep working
-  during the rollout. I supported both encrypted and raw forms at ingress
-  for a grace period, with a flag to enforce encrypted-only later.
-- **Bulk export flows** (CSV reports, Athena queries) needed care:
-  some reports are consumed by internal systems that expect raw IDs,
-  others by end users who should see encrypted forms. The serializer
-  lives at the API boundary, so internal paths are unaffected.
-- **Foreign key joins** in reporting queries stayed untouched. The
-  database never sees an encrypted ID.
-- **URL encoding.** FF1 output is numeric for numeric inputs, so URLs
-  stayed clean: no base64 padding, no special characters.
-
-The rollout was incremental, one module at a time. Each module's
-controllers got the serializers, the API contract version bumped, and
-the frontend clients updated in the same release.
+It rolled out one module at a time. Each module's controllers, API
+contract version and front-end clients changed in the same release.
 
 ## Impact
 
-- Every outward-facing ID on the platform is now non-enumerable.
-- Zero database schema changes, zero primary key migrations.
-- The utility became a reusable building block: new modules get
-  obfuscation "for free" by using the standard DTO serializers.
-- Auditable: the master key lives in SSM with IAM-controlled access,
-  so rotation is a parameter update, not a code change.
+- Every outward-facing ID on the platform is non-enumerable.
+- No schema changes and no primary-key migrations.
+- New modules get obfuscated IDs by using the standard DTO
+  serializers.
 
 ## What I'd carry forward
 
-Version the tweak derivation from day one.
-I derived tweaks from tenant ID directly, which means if the derivation
-ever needs to change, I'd need a migration path. A version byte prefix
-would have made future rotation cheaper.
+Version the tweak derivation from day one. The tweak comes straight
+from the tenant ID, so changing how it's derived would need a
+migration. A version byte prefix would have made that cheap.

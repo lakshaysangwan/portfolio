@@ -22,15 +22,13 @@ draft: false
   **about a third less CPU** (a median drop of 38% across 9 clusters)
   and **a quarter less memory**, even though traffic grew 9% over the
   same period.
-- It opened the door to modern libraries and security patches the old
-  stack couldn't take.
 
 ## Context
 
-Digiicampus, the core product, is a single multi-tenant Spring Boot monolith with an
-AngularJS and React front end. It serves many colleges from
-tenant-scoped databases and runs as one service per production cluster
-on AWS ECS.
+Digiicampus, the core product, is one multi-tenant Spring Boot
+monolith with an AngularJS and React front end. It serves many colleges
+from tenant-scoped databases and runs as one service per production
+cluster on AWS ECS.
 
 At the release commit, it had about 16,800 main Java files, 562 Spring
 REST controllers plus 103 Jersey resources, about 1,290 files importing
@@ -40,18 +38,18 @@ dependencies added and 19 removed.
 
 ## Problem
 
-- Spring Boot 2.3.12 was end-of-life, and Java 8 blocked the libraries
-  and SDKs that needed a newer runtime. Every design had to work around
-  Java 8.
+- Spring Boot 2.3.12 was end-of-life, and Java 8 blocked libraries and
+  SDKs that need a newer runtime.
 - The build had drifted: no dependency rules, duplicate declarations,
   and unused jars.
 - The test suite didn't start the Spring context (0 of 1,272 sampled
   tests did), so a green build proved nothing about whether the app
-  would actually boot on the new stack.
+  would boot on the new stack.
 
 ## Approach
 
-Three stages, each shipped on its own.
+Three separate releases, so the JDK change didn't also carry the build
+and driver changes.
 
 1. **Build hygiene (July).** Maven Enforcer on the root POM with
    `dependencyConvergence`, `banDuplicatePomDependencyVersions` and a
@@ -61,19 +59,14 @@ Three stages, each shipped on its own.
    modules' tests onto Spring Boot's starter, dropping mockito-all.
    `requireUpperBoundDeps` was trialled and deliberately left off: it
    had 26+ violations and would have blocked every PR.
-2. **MySQL driver (September).** Connector/J 5.1.49 to 8.0, released to
-   production on its own.
-3. **JDK 17 and Spring Boot 2.7.18 (released 25 November).** One release
-   to all 9 production clusters on AWS, with the rollback image recorded
-   in advance. The Azure-hosted production clusters moved to Java 17 as
-   well.
+2. **MySQL driver (September).** Connector/J 5.1.49 to 8.0.
+3. **JDK 17 and Spring Boot 2.7.18 (25 November).** All 9 production
+   clusters on AWS, and the Azure-hosted clusters.
 
-**Verification.** A green build wasn't enough, because the suite
-doesn't start the Spring context. The real evidence was:
+**Finding breakage without tests that boot the app.**
 
-- booting the actual app on QA;
-- a sweep of known error signatures across the QA logs, with production
-  still on Java 8 as the control group;
+- a sweep of known error signatures across the QA logs, compared
+  against production, which was still on Java 8;
 - a `jdeps --jdk-internals` scan over all 475 jars;
 - a probe that ran the same JDBC calls against real MySQL under both
   drivers, because an in-memory database can't reproduce driver
@@ -119,7 +112,7 @@ with a test.
 - A JAXB implementation pulled in transitively reflected on
   `ClassLoader.defineClass`, which is fatal from Java 16 and took the
   whole servlet down. I pinned a safe version.
-- Reflection in a time utility was narrowed to the fields it actually
+- Reflection in a time utility was narrowed to the fields it
   needs.
 
 **MySQL Connector/J 8.** Three behaviour changes bit:
@@ -156,31 +149,23 @@ ERROR. Adding `jackson-datatype-joda` fixed it, since Boot's
 object-mapper builder then registers it for MVC, Jersey and
 `RestTemplate`. A test fails without it.
 
-**Delivery.** Seven deploy workflows moved to JDK 17 in the release
-merge.
-
 ## The hardest parts
 
-**Failures that don't log.** The worst breaks (blank-parameter 400s,
-Gson writes dropped inside catch blocks, truncated Joda responses)
-never reach ERROR. Each one was found by reading the framework source
-and diffing behaviour, not by watching logs.
-
-**Data written by Java 8 must stay readable forever.** Serialised dates
-and zone offsets in old rows and in-flight queue messages forced a
-reader that accepts both formats, proven against real stored data
-rather than fixtures.
+**Failures that don't log.** The blank-parameter 400s, the Gson writes
+dropped inside catch blocks and the truncated Joda responses never
+reach ERROR. I found each one by reading the framework source and
+comparing behaviour between the two versions.
 
 **Fixing forward.** After the release, a 2017 payment-gateway checksum
 library turned out to call `sun.misc.BASE64Encoder`, which was removed
 in Java 9. What caught it was a scheduled job: it collects every 400,
 500 and exception from the production logs, groups them into
 categories, and has an LLM judge whether each category is caused by our
-code or by something outside it. The checksum
-failures came back as ours. I replaced the jar with the vendor's
-maintained library and cross-checked 240 of 240 signatures against the
-old one. Two other issues were fixed the day after the release. No
-rollback was needed.
+code or by something outside it. The checksum failures came back as
+ours. I replaced the jar with the vendor's maintained library and
+checked that it produced the same signature as the old one for 240 of
+240 inputs. Two other issues were fixed the day after the release, and
+nothing was rolled back.
 
 ## Impact
 

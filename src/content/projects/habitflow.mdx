@@ -11,51 +11,43 @@ draft: false
 
 ## What it does
 
-Track habits in three modes:
+Tracks habits in three modes:
 
-- **Binary.** Did you do the thing today? Yes or no.
-- **Stopwatch.** How long did you do it for? Start and stop a timer.
-- **Countdown.** Commit to N minutes; the timer counts down.
+- **Binary:** did you do it today?
+- **Stopwatch:** how long did you do it? Start and stop a timer.
+- **Countdown:** commit to N minutes and the timer counts down.
 
-See streaks, completion rates, and a calendar view of history.
+It shows streaks, completion rates and a calendar of past days.
 
 ## Why I built it
 
-Every habit tracker I'd tried forced everything into the "did you do
-it today" binary. That works for flossing. It doesn't work for "I want
-to read 30 minutes a day" or "I want to practice guitar for an hour."
-Those are time-based habits and they need time-based tracking.
-
-I also wanted an excuse to build something properly on the Cloudflare
-stack end-to-end.
+The habit trackers I tried only had "did you do it today". That works
+for flossing, but not for "read 30 minutes a day" or "practise guitar
+for an hour", which need time tracking. I also wanted to build
+something end to end on Cloudflare.
 
 ## Stack & decisions
 
-**Cloudflare Workers + D1.** Single stack, single deploy, free tier
-generous enough for a personal-scale app. Workers for the API, D1
-(SQLite-on-the-edge) for persistence.
+**Cloudflare Workers and D1.** One stack and one deploy, and the free
+tier covers a personal-scale app. Workers run the API and D1 (SQLite at
+the edge) stores the data.
 
-**Hono.** Small, fast, TypeScript-native web framework that feels right
-on Workers. Express-style routing without the Express baggage.
+**Hono** for routing on Workers, and **Drizzle ORM** for typed SQL with
+migrations written as code.
 
-**Drizzle ORM.** Typed SQL without the runtime cost of a heavy ORM.
-Migrations feel like code, not like magic.
+**React and Vite on the front end, with shadcn/ui components.**
 
-**React + Vite frontend, shadcn/ui components.** Boring is good. No
-custom design system for a side project.
-
-**Server-side-only timestamps.** Every time-based event (start a
-timer, stop a timer, mark complete) is stamped by the server, not the
-client. This is non-negotiable for a habit tracker. If the client could
-write "I meditated yesterday," streaks become meaningless.
+**Timestamps come only from the server.** Starting a timer, stopping
+it and marking a habit done are all stamped by the server, never the
+client. If the client could write "I meditated yesterday", streaks
+would mean nothing.
 
 ## What I learned
 
-- D1's free tier is more than enough for personal apps, but the
-  eventually-consistent read replicas matter once you cross regions.
-- The server-side-timestamp rule is simple to state and subtly annoying
-  to enforce: every client action has to round-trip before the UI can
-  update, which means optimistic UI needs careful rollback.
-- Three tracking modes was the right call. I'd have been tempted to
-  start with one and "add the others later," but the data model is
-  much cleaner when all three are first-class from day one.
+- D1's free tier is plenty for a personal app, but its eventually
+  consistent read replicas matter once users are in different regions.
+- Server-only timestamps mean every action has to reach the server
+  before the UI can show it, so optimistic updates need careful
+  rollback.
+- Building all three modes from the start kept the data model clean.
+  Adding two of them later would have meant reworking it.

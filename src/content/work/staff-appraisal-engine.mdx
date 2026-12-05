@@ -15,13 +15,11 @@ draft: false
 ## Context
 
 Institutions appraise their staff on KPIs, with self, manager and peer
-reviews over cycles that run all year. Doing it by hand is slow,
-inconsistent and easy to game.
+reviews over cycles that run all year.
 
-I owned the appraisal module end to end: product questions, design,
-database, backend, frontend, E2E QA and deployment. The backend was
-built from April to June 2026 and the frontend through October. It ships
-behind a per-institution feature flag.
+I built the appraisal module on my own. The backend was built from
+April to June 2026 and the frontend through October. It ships behind a
+per-institution feature flag.
 
 ## Problem
 
@@ -29,7 +27,7 @@ The goal was for an admin to define the policy once and have the system
 run the cycle: who is included, who reviews whom, when each window
 opens, reminders, and the final score.
 
-That makes it less a set of forms and more a state machine. Cycles open,
+So it's a state machine. Cycles open,
 pause, close and archive; reviews move through sequential or parallel
 stages; people join and leave the roster mid-cycle; reviewers miss
 deadlines. Every one of those transitions changes someone's final score,
@@ -143,13 +141,14 @@ adding a single provider bean.
 | E2E | ~165 Playwright tests across 12 spec files |
 | Frontend | ~140 React files, 185 frontend commits |
 
-I also pruned as I went. Front-end-to-back-end call audits found 22 dead
-DAO methods, dead endpoints and a whole unused bulk-upload pipeline, and
-I deleted them rather than maintain them.
+Auditing which back-end calls the front end makes found 22 dead DAO
+methods, dead endpoints and an unused bulk-upload pipeline, which I
+deleted.
 
 ## What I'd carry forward
 
-Treat a missing value as *not applicable*, never as zero. On a
-lower-is-better metric, a zero quietly becomes a perfect score. And pull
-state-machine rules into pure resolvers with truth-table tests early;
-that's what made the QA-found gaps cheap to fix one at a time.
+
+Treat a missing value as *not applicable*, never as zero: on a
+lower-is-better metric, a zero is a perfect score. And move
+state-machine rules into pure resolvers with truth-table tests early.
+Each gap QA found then took one small, tested fix.
