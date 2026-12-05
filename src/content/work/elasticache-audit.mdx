@@ -59,12 +59,6 @@ down.
 - `KEYS` used for cleanup in a hot path, an O(n) command that blocks
   Redis while it runs.
 
-## Implementation
-
-Clusters were resized one at a time, 48 hours apart, so any regression
-would point to a single change. The code fixes shipped separately from
-the instance changes, so their savings could be counted separately.
-
 ## Impact
 
 - 15+ clusters on Redis 7.1.0, clear of Extended Support charges.
@@ -72,8 +66,6 @@ the instance changes, so their savings could be counted separately.
 - Both cache anti-patterns removed.
 - **Over $3,400 a year saved**, plus a smaller cleanup of CloudFront
   distributions that had almost no traffic.
-- Every cluster now has a recorded p95 CPU and memory baseline for the
-  next sizing decision.
 
 ## What I'd carry forward
 

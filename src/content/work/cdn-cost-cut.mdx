@@ -64,7 +64,8 @@ The entry chunk went from 20.8 MB to 5.6 MB on the wire.
 `static-<hash of public/>/` and AngularJS images under
 `ng-images-<hash of app/images>/`. A deploy that doesn't touch those
 files keeps the same folder name, so browsers and the edge keep their
-copies.
+copies. I checked it on QA across four deploys: a first deploy, a
+no-change deploy, a change and a revert.
 
 **Splitting the React bundle.** The single entry bundle became a vendor
 chunk plus lazy per-route chunks, live from 25 November. The first load
@@ -82,7 +83,9 @@ template is served from `ng-tpl/<key>/<path>`. One build step computes the keys 
 writes a manifest, and the upload publishes only from that manifest.
 The key also includes a fingerprint of 15 build-tool packages, so a
 minifier upgrade re-keys everything and an unrelated dependency bump
-doesn't. The first production deploy after this changed 0 of 2,292
+doesn't. On QA, a sweep of 138 admin screens had 0 template failures,
+and after a browser restart 310 of 310 templates loaded from disk cache.
+The first production deploy after this changed 0 of 2,292
 template URLs.
 
 **Removing CORS preflights.** A global HTTP interceptor added the auth
