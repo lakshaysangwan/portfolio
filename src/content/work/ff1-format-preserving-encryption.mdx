@@ -98,7 +98,9 @@ the frontend clients updated in the same release.
 - Auditable: the master key lives in SSM with IAM-controlled access,
   so rotation is a parameter update, not a code change.
 
-What I'd do differently: version the tweak derivation from day one.
+## What I'd carry forward
+
+Version the tweak derivation from day one.
 I derived tweaks from tenant ID directly, which means if the derivation
 ever needs to change, I'd need a migration path. A version byte prefix
 would have made future rotation cheaper.

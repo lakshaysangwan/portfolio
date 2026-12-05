@@ -73,7 +73,9 @@ legacy AngularJS portal.
 
 ## Implementation
 
-The module lives inside the large multi-tenant monolith: Java 8, Spring
+The module lives inside the large multi-tenant monolith: Java 17 (it
+was built on Java 8, before the
+[November 2026 upgrade](/work/java-17-spring-boot-upgrade)), Spring
 Boot, JdbcTemplate and MySQL, with ~25 dedicated tables and Flyway
 migrations, plus Redis and SQS-delivered scheduled jobs.
 

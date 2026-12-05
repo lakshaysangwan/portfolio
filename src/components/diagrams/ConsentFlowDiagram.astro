@@ -1,0 +1,134 @@
+---
+// Consent architecture: the daily policy refresh, the per-request check, and what happens on an answer.
+---
+
+<div class="dg-scroll">
+  <svg viewBox="0 0 680 500" role="img" aria-labelledby="consent-dg-title consent-dg-desc" class="dg">
+    <title id="consent-dg-title">How the consent check stays cheap</title>
+    <desc id="consent-dg-desc">
+      Once a day, a job fetches the policy from the authoring tool through the Hub, renders and sanitizes it once,
+      and stores a versioned snapshot. On every request, a filter verifies the token locally and compares two cached
+      values: the college's active policy version and the user's latest answer. Reads pass with a header; writes are
+      refused with 403 until the user accepts. When the user answers, the record is upserted and only that user's
+      cache key is evicted.
+    </desc>
+    <defs>
+      <marker id="consent-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 0 L 10 5 L 0 10 z" class="dg-head" />
+      </marker>
+    </defs>
+
+    <!-- Lane 1: once a day -->
+    <text x="0" y="14" class="dg-lane">ONCE A DAY, IN THE BACKGROUND</text>
+    <rect x="0" y="26" width="146" height="76" rx="6" class="dg-box" />
+    <text x="73" y="54" class="dg-t">Authoring tool</text>
+    <text x="73" y="74" class="dg-s">legal writes</text>
+    <text x="73" y="90" class="dg-s">the policy</text>
+
+    <rect x="178" y="26" width="146" height="76" rx="6" class="dg-box" />
+    <text x="251" y="54" class="dg-t">Hub</text>
+    <text x="251" y="74" class="dg-s">keeps a warm copy</text>
+
+    <rect x="356" y="26" width="146" height="76" rx="6" class="dg-box" />
+    <text x="429" y="50" class="dg-t">Job at 03:00 IST</text>
+    <text x="429" y="70" class="dg-s">one SQS message</text>
+    <text x="429" y="86" class="dg-s">per college</text>
+
+    <rect x="534" y="26" width="146" height="76" rx="6" class="dg-box" />
+    <text x="607" y="46" class="dg-t">Monolith</text>
+    <text x="607" y="64" class="dg-s">render and sanitize,</text>
+    <text x="607" y="79" class="dg-s">save a new version,</text>
+    <text x="607" y="94" class="dg-s">evict 2 college keys</text>
+
+    <line x1="146" y1="64" x2="176" y2="64" class="dg-line" marker-end="url(#consent-arrow)" />
+    <line x1="356" y1="64" x2="326" y2="64" class="dg-line" marker-end="url(#consent-arrow)" />
+    <line x1="502" y1="64" x2="532" y2="64" class="dg-line" marker-end="url(#consent-arrow)" />
+
+    <line x1="0" y1="124" x2="680" y2="124" class="dg-sep" />
+
+    <!-- Lane 2: every request -->
+    <text x="0" y="150" class="dg-lane">EVERY REQUEST (THE HOT PATH)</text>
+    <rect x="0" y="196" width="118" height="60" rx="6" class="dg-box" />
+    <text x="59" y="222" class="dg-t">Browser</text>
+    <text x="59" y="242" class="dg-s">sends its token</text>
+
+    <rect x="150" y="196" width="170" height="60" rx="6" class="dg-box dg-hot" />
+    <text x="235" y="218" class="dg-t">Consent filter</text>
+    <text x="235" y="236" class="dg-s">verifies the token locally,</text>
+    <text x="235" y="250" class="dg-s">no session or DB lookup</text>
+
+    <rect x="352" y="164" width="170" height="52" rx="6" class="dg-box" />
+    <text x="437" y="186" class="dg-t">College's active version</text>
+    <text x="437" y="205" class="dg-s">Redis, 25h TTL</text>
+
+    <rect x="352" y="228" width="170" height="64" rx="6" class="dg-box" />
+    <text x="437" y="250" class="dg-t">User's latest answer</text>
+    <text x="437" y="268" class="dg-s">Redis, 9h TTL</text>
+    <text x="437" y="283" class="dg-s">on a miss: indexed DB read</text>
+
+    <rect x="554" y="196" width="126" height="60" rx="6" class="dg-box" />
+    <text x="617" y="222" class="dg-t">Compare</text>
+    <text x="617" y="242" class="dg-s">in memory</text>
+
+    <line x1="118" y1="226" x2="148" y2="226" class="dg-line" marker-end="url(#consent-arrow)" />
+    <line x1="320" y1="218" x2="350" y2="192" class="dg-line" marker-end="url(#consent-arrow)" />
+    <line x1="320" y1="234" x2="350" y2="258" class="dg-line" marker-end="url(#consent-arrow)" />
+    <line x1="522" y1="192" x2="552" y2="218" class="dg-line" marker-end="url(#consent-arrow)" />
+    <line x1="522" y1="258" x2="552" y2="234" class="dg-line" marker-end="url(#consent-arrow)" />
+
+    <polyline points="617,256 617,312 106,312" class="dg-line" />
+    <line x1="106" y1="312" x2="106" y2="326" class="dg-line" marker-end="url(#consent-arrow)" />
+    <line x1="340" y1="312" x2="340" y2="326" class="dg-line" marker-end="url(#consent-arrow)" />
+    <line x1="574" y1="312" x2="574" y2="326" class="dg-line" marker-end="url(#consent-arrow)" />
+
+    <rect x="0" y="328" width="212" height="50" rx="6" class="dg-box" />
+    <text x="106" y="349" class="dg-t">Accepted this version</text>
+    <text x="106" y="367" class="dg-s">the request goes through</text>
+
+    <rect x="234" y="328" width="212" height="50" rx="6" class="dg-box" />
+    <text x="340" y="349" class="dg-t">Not yet, and it's a read</text>
+    <text x="340" y="367" class="dg-s">goes through, flagged in a header</text>
+
+    <rect x="468" y="328" width="212" height="50" rx="6" class="dg-box dg-hot" />
+    <text x="574" y="349" class="dg-t">Not yet, and it's a write</text>
+    <text x="574" y="367" class="dg-s dg-code">403 CONSENT_REQUIRED</text>
+
+    <line x1="0" y1="400" x2="680" y2="400" class="dg-sep" />
+
+    <!-- Lane 3: on answer -->
+    <text x="0" y="426" class="dg-lane">WHEN THE USER ANSWERS</text>
+    <rect x="0" y="438" width="146" height="60" rx="6" class="dg-box" />
+    <text x="73" y="462" class="dg-t">Consent modal</text>
+    <text x="73" y="482" class="dg-s">reads the policy HTML</text>
+
+    <rect x="178" y="438" width="146" height="60" rx="6" class="dg-box" />
+    <text x="251" y="462" class="dg-t">Accept or decline</text>
+    <text x="251" y="482" class="dg-s">with the version shown</text>
+
+    <rect x="356" y="438" width="146" height="60" rx="6" class="dg-box" />
+    <text x="429" y="462" class="dg-t">Upsert the record</text>
+    <text x="429" y="482" class="dg-s">in a transaction</text>
+
+    <rect x="534" y="438" width="146" height="60" rx="6" class="dg-box" />
+    <text x="607" y="462" class="dg-t">Evict one key</text>
+    <text x="607" y="482" class="dg-s">that user's, nothing else</text>
+
+    <line x1="146" y1="468" x2="176" y2="468" class="dg-line" marker-end="url(#consent-arrow)" />
+    <line x1="324" y1="468" x2="354" y2="468" class="dg-line" marker-end="url(#consent-arrow)" />
+    <line x1="502" y1="468" x2="532" y2="468" class="dg-line" marker-end="url(#consent-arrow)" />
+  </svg>
+</div>
+
+<style>
+  .dg-scroll { overflow-x: auto; }
+  .dg { display: block; width: 100%; min-width: 540px; height: auto; font-family: inherit; }
+  .dg-box { fill: var(--bg); stroke: var(--border); stroke-width: 1.5; }
+  .dg-hot { stroke: var(--accent); }
+  .dg-t { fill: var(--text); font-size: 13px; font-weight: 600; text-anchor: middle; }
+  .dg-s { fill: var(--text-muted); font-size: 11.5px; text-anchor: middle; }
+  .dg-code { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; fill: var(--accent); }
+  .dg-lane { fill: var(--accent); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; }
+  .dg-line { stroke: var(--text-muted); stroke-width: 1.5; fill: none; }
+  .dg-head { fill: var(--text-muted); }
+  .dg-sep { stroke: var(--border); stroke-dasharray: 4 4; }
+</style>

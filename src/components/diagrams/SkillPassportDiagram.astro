@@ -1,0 +1,86 @@
+---
+// Skill Passport: one QR code, a public preview and a full staff view, both shaped by per-college config.
+---
+
+<div class="dg-scroll">
+  <svg viewBox="0 0 680 300" role="img" aria-labelledby="passport-dg-title passport-dg-desc" class="dg">
+    <title id="passport-dg-title">One QR code, two levels of access</title>
+    <desc id="passport-dg-desc">
+      A student's e-portfolio shows a QR code carrying an obfuscated id. Anyone who scans it reaches the public page,
+      which calls a preview API that is rate-limited per IP and returns masked fields. Staff with the scan privilege
+      reach a full API that needs a login and is rate-limited per user. An admin edits each college's configuration
+      on a page with a live preview, and both APIs read that configuration.
+    </desc>
+    <defs>
+      <marker id="passport-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M 0 0 L 10 5 L 0 10 z" class="dg-head" />
+      </marker>
+    </defs>
+
+    <!-- Row 1: public -->
+    <rect x="0" y="10" width="150" height="60" rx="6" class="dg-box" />
+    <text x="75" y="36" class="dg-t">Student e-portfolio</text>
+    <text x="75" y="55" class="dg-s">shows the QR code</text>
+
+    <text x="215" y="30" class="dg-s">QR code,</text>
+    <text x="215" y="45" class="dg-s">obfuscated id</text>
+    <line x1="150" y1="56" x2="270" y2="56" class="dg-line" marker-end="url(#passport-arrow)" />
+
+    <rect x="272" y="10" width="160" height="60" rx="6" class="dg-box" />
+    <text x="352" y="36" class="dg-t">Public passport page</text>
+    <text x="352" y="55" class="dg-s">anyone who scans it</text>
+
+    <line x1="432" y1="40" x2="494" y2="40" class="dg-line" marker-end="url(#passport-arrow)" />
+
+    <rect x="496" y="10" width="156" height="60" rx="6" class="dg-box" />
+    <text x="574" y="31" class="dg-t">Preview API</text>
+    <text x="574" y="48" class="dg-s">per-IP rate limit,</text>
+    <text x="574" y="62" class="dg-s">masked fields only</text>
+
+    <!-- Row 2: staff -->
+    <rect x="0" y="110" width="150" height="60" rx="6" class="dg-box" />
+    <text x="75" y="136" class="dg-t">Staff member</text>
+    <text x="75" y="155" class="dg-s">with the scan privilege</text>
+
+    <text x="323" y="130" class="dg-s">same QR code, signed in</text>
+    <line x1="150" y1="140" x2="494" y2="140" class="dg-line" marker-end="url(#passport-arrow)" />
+
+    <rect x="496" y="110" width="156" height="60" rx="6" class="dg-box dg-hot" />
+    <text x="574" y="131" class="dg-t">Full API</text>
+    <text x="574" y="148" class="dg-s">login + privilege,</text>
+    <text x="574" y="162" class="dg-s">per-user rate limit</text>
+
+    <!-- Row 3: admin -->
+    <rect x="0" y="220" width="150" height="60" rx="6" class="dg-box" />
+    <text x="75" y="246" class="dg-t">College admin</text>
+    <text x="75" y="265" class="dg-s">chooses what to show</text>
+
+    <line x1="150" y1="250" x2="270" y2="250" class="dg-line" marker-end="url(#passport-arrow)" />
+
+    <rect x="272" y="220" width="160" height="60" rx="6" class="dg-box" />
+    <text x="352" y="246" class="dg-t">Configure page</text>
+    <text x="352" y="265" class="dg-s">with a live preview</text>
+
+    <line x1="432" y1="250" x2="494" y2="250" class="dg-line" marker-end="url(#passport-arrow)" />
+
+    <rect x="496" y="220" width="156" height="60" rx="6" class="dg-box" />
+    <text x="574" y="241" class="dg-t">Per-college config</text>
+    <text x="574" y="258" class="dg-s">fields, sections,</text>
+    <text x="574" y="272" class="dg-s">branding, toggles</text>
+
+    <!-- Config feeds both APIs -->
+    <line x1="574" y1="220" x2="574" y2="172" class="dg-line" marker-end="url(#passport-arrow)" />
+    <polyline points="652,250 674,250 674,40 654,40" class="dg-line" marker-end="url(#passport-arrow)" />
+  </svg>
+</div>
+
+<style>
+  .dg-scroll { overflow-x: auto; }
+  .dg { display: block; width: 100%; min-width: 540px; height: auto; font-family: inherit; }
+  .dg-box { fill: var(--bg); stroke: var(--border); stroke-width: 1.5; }
+  .dg-hot { stroke: var(--accent); }
+  .dg-t { fill: var(--text); font-size: 13px; font-weight: 600; text-anchor: middle; }
+  .dg-s { fill: var(--text-muted); font-size: 11.5px; text-anchor: middle; }
+  .dg-line { stroke: var(--text-muted); stroke-width: 1.5; fill: none; }
+  .dg-head { fill: var(--text-muted); }
+</style>

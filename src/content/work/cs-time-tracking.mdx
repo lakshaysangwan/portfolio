@@ -1,0 +1,134 @@
+---
+title: "Time tracking for Customer Success, with meetings imported from Google Calendar"
+description: "Built an internal product on my own that replaced the Customer Success team's ClickUp lists for time tracking. Meetings import straight from Google Calendar, and leadership can see how much time each college costs and how much of it is billable."
+date: 2026-10-05
+role: "Product Engineer"
+timeframe: "Aug to Oct 2026"
+stack: ["Java 21", "Spring Boot 3.2", "JPA / Hibernate", "MySQL", "React 19", "Vite", "Google Calendar API", "OAuth", "Playwright"]
+teamSize: 1
+category: "product"
+impact: "Live in production; screens load in 10 to 35 ms on a year of data"
+featured: false
+draft: false
+---
+
+## At a glance
+
+- I built, on my own, an internal product that replaced the Customer
+  Success team's ClickUp lists for time tracking. It's live in
+  production.
+- Meetings import straight from Google Calendar instead of being
+  re-typed, and the system works out which college and product area
+  each meeting was about.
+- Leadership can see how much time each college costs and how much of
+  it is billable.
+- On a test year of data (about 6,300 entries), screens load in **10 to
+  35 ms**, after I cut the rows loaded for one page from about 9,300 to
+  about 200.
+
+## Context
+
+Digii's internal admin console is the back-office app its staff use to
+run tenants, colleges, integrations and notifications. Customer Success
+had been tracking its time in ClickUp lists.
+
+## Problem
+
+The ClickUp lists couldn't answer basic questions: how much time a
+college costs, which modules drive support load, or how much of the
+time is billable. Most of that time sat in calendar meetings that
+people re-typed by hand.
+
+## Approach
+
+I replaced the lists with a purpose-built module inside the admin
+console: manual logging for one-off work, and a calendar import for
+meetings, with a review step before anything is written. Reporting
+follows the reporting tree, so a manager sees their own team.
+
+## Implementation
+
+**Five screens:** Log Time, My Log, All Entries, Summary and Taxonomy.
+There are two roles, a logger and an admin, and the edit window is
+configurable.
+
+**Taxonomy.** Modules, features and activity types are admin-editable
+with drag-to-reorder, seeded from the main product's module list (26
+modules, 98 features).
+
+**Google Calendar sync.**
+
+- Each user connects their calendar through an OAuth popup.
+- Events land in a review queue, and nothing is written until the user
+  imports.
+- A title parser finds the college (alias, then subdomain, then a
+  whole-word name match) and refuses to guess when the match is
+  ambiguous. Choosing a college teaches the parser a new alias.
+- Modules are inferred from the live taxonomy.
+
+**Shared meetings.** One person shares a meeting, and each attendee
+approves it before it reaches their log. Entries are grouped by the
+calendar event's identity plus the occurrence's start time, so
+attendees converge on one group while weekly occurrences stay separate.
+
+**Multi-module split.** An entry can be split across modules, and the
+split has to add up to the duration.
+
+**Effort vs billable.** Summary toggles between the two.
+
+- Billable counts each shared meeting once, using the lowest-id entry
+  in the group as the canonical one. The query is index-covered and
+  needed no schema change.
+- I rejected storing a per-group duration, because it would break
+  per-person workload. Per-person workload deliberately stays on
+  effort.
+
+**Scoped by the org tree.** Reads are limited to the caller's reporting
+tree, built from Customer Success roles, and there's an org-chart view.
+
+## The hardest parts
+
+**Mocks missed real ORM failures.** 175 mocked unit tests passed while
+three Hibernate errors returned 500s against a real database: a
+multiple-bag fetch, orphan-removal deletes ordered after inserts that
+broke a unique key, and a stale entity graph. Each fix came with a test
+against the real schema.
+
+**Billable without double counting.** `MAX(duration)` across attendees
+looked right but double-counted ties, and a failing test proved it. A
+canonical-entry rule fixed it.
+
+**Pagination that silently wasn't.** A fetch-join made Hibernate drop
+the SQL `LIMIT` and page in memory (`HHH90003004`), loading 9,337 rows
+to show 50. A real `LIMIT` plus `@BatchSize` fixed it.
+
+**Reports that didn't reconcile.** A module-filtered Summary disagreed
+with the unfiltered total by 6,403 minutes (12,437 vs 18,840) until
+multi-module splits were attributed correctly.
+
+**Time zones.** JDBC ran in UTC while MySQL ran in IST, which shifted
+DATETIME values by 5 hours 30 minutes.
+
+## Impact
+
+Live in production. Performance was measured on a synthetic year of
+data: 6,337 entries for an 8-person team.
+
+| Measure | Before | After |
+|---|---|---|
+| All Entries, 365 days, first page | 177 ms | 20 ms |
+| All Entries, 365 days, page 120 | 162 ms | 31 ms |
+| My Log | 37 ms | 14 ms |
+| Rows loaded to show 50 entries | 9,337 | about 200 |
+| Summary, both measures | | 10 to 35 ms |
+
+Each page now runs a small, fixed number of SQL statements, using index
+range scans with no filesort. The module has about 190 backend tests
+and 55 Playwright tests.
+
+Deliberately not built: rates, invoicing, and an approval workflow.
+
+## What I'd carry forward
+
+Test ORM mappings against a real database from day one. And put a
+review step in front of any import from someone else's data.

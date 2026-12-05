@@ -1,16 +1,35 @@
 ---
 title: "A federated SSO hub for cross-tenant account linking"
-description: "Designed a centralized hub that lets users link accounts across independent tenants using union-find transitive closure and HMAC-signed JWT flows."
-date: 2025-11-01
+description: "Designed a hub that lets users link accounts across independent tenants, then measured it in production and diagnosed why its cache underperformed. Once that was resolved, calls to the central identity service halved."
+date: 2026-11-01
 role: "Product Engineer"
-timeframe: "2025"
-stack: ["Java", "Spring Boot", "JWT", "HMAC", "MySQL"]
+timeframe: "Jan to Nov 2026"
+stack: ["Java", "Spring Boot", "JWT", "HMAC", "MySQL", "Redis"]
 teamSize: 1
 category: "architecture"
-impact: "Cross-tenant identity federation"
+impact: "Hub calls per hour halved (≈20,000 → ≈9,900), cache hit rate 24% → 62%"
 featured: true
 draft: false
 ---
+
+## At a glance
+
+- Users can link their accounts across independent colleges and see one
+  continuous history, without any college being able to read another's
+  user data.
+- Every page load in the multi-institution login used to make a live
+  call to the central identity service, a load that grows with every
+  active user. I replaced it with a cache that the central service
+  invalidates only when someone's links actually change.
+- Then I measured it in production and diagnosed why it underperformed:
+  a hidden platform issue was expiring cache entries after 30 minutes
+  instead of 9 hours. Once it was resolved, **calls to the central
+  service halved** (about 20,000 to about 9,900 an hour) and the **cache
+  hit rate went from 24% to 62%**.
+- I showed that most of the remaining calls come from one lookup per
+  active user per cache window. Cutting further would need a new
+  multi-day cache tier, so I documented the option and closed the work,
+  rather than adding complexity for a small gain.
 
 ## Context
 
@@ -58,11 +77,13 @@ Tenant B," it signs a claim with its HMAC key. The hub verifies the
 signature, verifies that Tenant B has already acknowledged the link
 from its own side (two-sided handshake), and then commits the union.
 
-**Cache invalidation** rides on **SQS**. When a link is committed or
-broken, the hub publishes an invalidation message. Each tenant's
-identity cache subscribes and evicts the affected entries. This is
-eventually consistent, which is acceptable because the link graph
-changes rarely and reads are hot.
+**Cache invalidation** rides on a **signed HTTP push**. When a link is
+committed or broken, the hub bumps a version counter for that user and
+pushes only the new version to each affected tenant, which evicts its
+cached copy. This is eventually consistent, which is acceptable because
+the link graph changes rarely and reads are hot. (An SQS-based version
+was built first, in February 2026, and reverted.) The details are in
+[Scaling it](#scaling-it-the-request-volume-problem) below.
 
 **Why I rejected the alternatives:**
 
@@ -90,8 +111,73 @@ component from the remaining edges. In practice, components are small
 is link-cut trees, but that's premature.
 
 Tenant-side integration is a thin client library that wraps the HMAC
-signing and SQS subscription. New tenants onboard by generating a
-secret, registering with the hub, and pulling in the library.
+signing. New tenants onboard by generating a secret, registering with
+the hub, and pulling in the library.
+
+## Scaling it: the request-volume problem
+
+**The problem.** `GET /api/federated/linked-accounts` made a synchronous
+call to the Hub, the central identity service, on every request. No
+tenant cached the answer, and the browser's cache lived in memory, so
+it was empty after every full page load. At about 26,000 reads an hour,
+Hub load grew directly with page views.
+
+**The design (August 2026).**
+
+- **A version, not a timestamp.** The Hub keeps a monotonic
+  `link_version` counter per global user, bumped in the same
+  transaction as link, unlink and email change. A counter is immune to
+  clock skew.
+- **Push the version, not the data.** After commit, the Hub sends a
+  signed HTTP push to each affected tenant carrying only the new
+  version. A bounded async pool sends it, and the affected tenants are
+  the union of the user's links before and after the change. The tenant
+  stores the version and evicts the cached list, and the next request
+  refills it with one Hub call.
+- **Safe out of order.** A push whose version is at or below the stored
+  one is ignored, so a late or duplicate push can't roll the cache back.
+- **Two Redis caches per user:** the version (26-hour TTL) and the list
+  (9-hour TTL). Both TTLs are only a backstop for a lost push. Keys go
+  through Spring's cache abstraction so they get the tenant prefix,
+  which hand-built keys skip. Users with no links, the vast majority,
+  are cached under a sentinel version `0`, and a Hub failure is never
+  cached.
+- **A client version check, like a conditional GET.** The client sends
+  the version of the data it renders in an `X-Data-Version` header, and
+  a filter flags a mismatch in the response, so the client refetches
+  only when its data is actually stale. Each browser tab reports its
+  own version. Clients that don't send the header, such as the legacy
+  portal and mobile, pay only one header lookup.
+- **Failure modes.** If Redis is down, requests fall through to the
+  Hub. A lost push leaves data stale until the TTL, then it heals
+  itself.
+- **Rejected:** WebSocket push to clients.
+
+**The diagnosis (September 2026).** After launch, the hit rate was only
+24%: 20,089 Hub calls an hour for 26,287 reads.
+
+- **The cache logic was correct.** In a 5-minute window, 1,642 Hub
+  calls were 1,642 distinct (tenant, user) pairs, a repeat factor of
+  exactly 1.00. No user paid twice while their entry existed.
+- **The entries were dying early.** In production Redis, remaining-TTL
+  samples capped at about 1,798 seconds, though the configured TTLs
+  were 9 and 26 hours. In the logs, the gaps between one user's
+  successive Hub calls had a hard floor of exactly 30.0 minutes.
+- **Ruled out:** eviction (`evicted_keys` was 0 on all nine instances,
+  with memory at 5 to 25% of max), and cache wipes on restart (the miss
+  rate was a uniform 75 to 79% across shards, restarted or not).
+- **Conclusion:** the 30-minute expiry was a platform-level TTL problem,
+  not anything in the federation cache. Five caches were confirmed
+  capped at 30 minutes, while the session cache was unaffected.
+
+**Knowing when to stop.** After the TTL issue was resolved, 97.8% of the
+remaining Hub responses were users with zero links. Over 6 hours, 73%
+of one tenant's users called exactly once, a miss that no longer TTL
+would avoid. Under this design the floor is one Hub call per active
+user per TTL window, with about 20,000 active users an hour at peak. A
+multi-day TTL for zero-link users, plus exempting the cache from the
+startup wipe, would cut the rest. I documented both and closed the work
+at about 9,900 calls an hour.
 
 ## Impact
 
@@ -104,7 +190,20 @@ secret, registering with the hub, and pulling in the library.
 - Onboarding a new tenant to federation is a config change plus a
   secret exchange, not a protocol negotiation.
 
-What I'd do differently: the two-sided handshake adds latency to every
+Measured at the peak hour, before and after the TTL issue was resolved:
+
+| | Before (1 Sep 2026) | After (25 Nov 2026) |
+|---|---|---|
+| Linked-accounts reads per hour | 26,287 | 26,182 |
+| Hub calls per hour | 20,089 | 9,866 (down 51%) |
+| Cache hit rate | 24% | 62% |
+
+Resolving it also restored the designed TTLs for the other affected
+caches, not just this one.
+
+## What I'd carry forward
+
+The two-sided handshake adds latency to every
 link operation. For high-trust tenant pairs, a one-sided assertion with
 an audit trail would be enough. I'd make the handshake requirement a
 per-tenant-pair policy.

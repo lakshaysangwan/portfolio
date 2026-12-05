@@ -20,7 +20,7 @@ import Prose from '../layouts/Prose.astro';
     </p>
     <p>
       Outside of work I build small things. A privacy-first PDF toolkit,
-      a habit tracker on Cloudflare's edge stack, a Lambda that emails me when
+      a money tracker for phone and laptop, a habit tracker on Cloudflare's edge stack, a Lambda that emails me when
       Barcelona match replays show up. Tools that scratch a specific itch and
       then mostly stay running because they're simple enough not to break.
     </p>
@@ -36,15 +36,20 @@ import Prose from '../layouts/Prose.astro';
           </div>
           <p class="text-sm text-[var(--text-muted)] m-0 mb-3">Product Engineer 2</p>
           <ul class="text-sm text-[var(--text)] leading-relaxed space-y-2 m-0 pl-4 list-disc">
-            <li>Built and own a <a href="/work/faculty-recruitment-platform" class="text-[var(--accent)] hover:underline">faculty-recruitment platform</a> end to end: a new Java 25 / Spring Boot 4 microservice with a public candidate portal, panel scoring, offers and HRMS handoff, shipped to QA in ~4 weeks.</li>
+            <li>Cut <a href="/work/cdn-cost-cut" class="text-[var(--accent)] hover:underline">CDN data transfer 81% and requests ~40%</a> by compressing a 20.8 MB bundle and giving static assets content-addressed URLs that survive deploys; daily CDN spend fell ~72% (≈$93 → ≈$26 on matching weekdays).</li>
+            <li>Drove the <a href="/work/java-17-spring-boot-upgrade" class="text-[var(--accent)] hover:underline">Java 8 → 17 and Spring Boot 2.3 → 2.7 upgrade</a> of the core monolith, released to every production cluster; median business-hours CPU on the production clusters on AWS fell 38% as traffic grew.</li>
+            <li>Built and own a <a href="/work/faculty-recruitment-platform" class="text-[var(--accent)] hover:underline">faculty-recruitment platform</a> end to end: a new Java 25 / Spring Boot 4 microservice with a public candidate portal, panel scoring, offers and HRMS handoff, built in ~4 weeks and live in production.</li>
+            <li>Built a <a href="/work/cs-time-tracking" class="text-[var(--accent)] hover:underline">time-tracking product</a> in the internal admin console for Customer Success: Google Calendar import, college and module detection, and effort vs billable reporting.</li>
+            <li>Built the platform's <a href="/work/dpdpa-consent-architecture" class="text-[var(--accent)] hover:underline">DPDPA consent layer</a>: a server-side gate on every write, policies legal can publish without a release, and a per-request check that costs two cache reads.</li>
+            <li>Built a payroll engine: per-employee payroll stages, attendance-adjusted paysheets and payslips, rule-based deductions, and hourly and daily rate-based pay frozen per cycle.</li>
             <li>Built a <a href="/work/staff-appraisal-engine" class="text-[var(--accent)] hover:underline">staff-appraisal engine</a> inside the multi-tenant monolith: rule-based rosters, multi-reviewer scoring, and pluggable KPIs computed from attendance, leave, gradebook and exam data.</li>
             <li>Architected a <a href="/work/federated-sso-hub" class="text-[var(--accent)] hover:underline">federation hub</a> for cross-tenant account linking using union-find transitive closure and HMAC-signed JWTs.</li>
             <li>Designed a <a href="/work/selfie-attendance-geofencing" class="text-[var(--accent)] hover:underline">selfie-based attendance system</a> with server-side geofencing and multi-layer timezone resolution.</li>
             <li>Implemented <a href="/work/ff1-format-preserving-encryption" class="text-[var(--accent)] hover:underline">FF1 format-preserving encryption</a> for platform-wide ID obfuscation with zero schema changes.</li>
             <li>Led <a href="/work/elasticache-audit" class="text-[var(--accent)] hover:underline">AWS infrastructure optimization</a>: audited 15+ ElastiCache clusters, upgraded Redis 6.2.6 → 7.1.0, right-sized instances, and cleaned up CloudFront distributions, for <strong>$3,400+/year in savings</strong>.</li>
-            <li>Owned the Staff Attendance module end-to-end, replacing day-old Athena batch reports with real-time ElasticSearch sync.</li>
+            <li>Owned the Staff Attendance module end-to-end, replacing day-old Athena batch reports with real-time ElasticSearch sync. In 2026 I added date-level policy transfer with background recalculation (load-tested at 50 staff × 45 days: 0.87 s request, job under 14 s), holiday-attendance rules, and comp-off credits that expire first-in-first-out at each college's local midnight.</li>
             <li>Built reusable platform components adopted org-wide: global exception-handling advices, test frameworks for services and MySQL stored procedures, and centralized obfuscation utilities.</li>
-            <li>Shipped a Digital Student Passport with QR verification and a Support Help Centre with FAQ search.</li>
+            <li>Shipped a <a href="/work/skill-passport" class="text-[var(--accent)] hover:underline">Digital Student Passport with QR verification</a> and a Support Help Centre with FAQ search.</li>
           </ul>
         </div>
         <div>
@@ -74,11 +79,12 @@ import Prose from '../layouts/Prose.astro';
       <dl class="space-y-2 text-sm">
         {[
           ['Languages', 'Java (8 to 25), JavaScript, TypeScript, SQL, HTML/CSS'],
-          ['Backend', 'Spring Boot (up to 4.x), Hibernate (JPA), REST APIs, microservices, Thymeleaf'],
+          ['Backend', 'Spring Boot (up to 4.x), Hibernate (JPA), JdbcClient, REST APIs, microservices, Thymeleaf, OAuth, Google Calendar API'],
           ['Frontend', 'React, Vite, Ant Design, AngularJS'],
-          ['Databases', 'MySQL, PostgreSQL, Redis / ElastiCache, ElasticSearch'],
+          ['Databases', 'MySQL, PostgreSQL, Redis / ElastiCache, ElasticSearch, Flyway'],
           ['Cloud & infra', 'AWS (EC2, ECS, Lambda, ElastiCache, CloudFront, ALB, SQS, Athena), Cloudflare (Workers, Pages, D1)'],
-          ['Testing & CI', 'Playwright, GitHub Actions'],
+          ['Observability', 'CloudWatch, Loki, Grafana'],
+          ['Testing & CI', 'Playwright, Vitest, ArchUnit, GitHub Actions'],
           ['Tools', 'Git, Linux, Bash'],
         ].map(([label, value]) => (
           <div class="flex gap-3">
