@@ -2,14 +2,10 @@
 import Base from '../../layouts/Base.astro';
 import Chip from '../../components/Chip.astro';
 import { getCollection } from 'astro:content';
+import { sortByProjectOrder } from '../../lib/project-order';
 
 const entries = await getCollection('projects', (e) => !e.data.draft);
-
-// Fixed order per PRD §4.4
-const order = ['docukit', 'habitflow', 'beautify-whatsapp-export', 'barcelona-match-cron', 'careers360-scrapper'];
-const sorted = order
-  .map((id) => entries.find((e) => e.id === id))
-  .filter((e): e is NonNullable<typeof e> => e != null);
+const sorted = sortByProjectOrder(entries);
 ---
 
 <Base
