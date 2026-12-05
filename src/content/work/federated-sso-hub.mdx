@@ -20,7 +20,7 @@ draft: false
 - Every page load in the multi-institution login used to make a live
   call to the central identity service, a load that grows with every
   active user. I replaced it with a cache that the central service
-  invalidates only when someone's links actually change.
+  invalidates only when someone's links change.
 - Then I measured it in production and diagnosed why it underperformed:
   a hidden platform issue was expiring cache entries after 30 minutes
   instead of 9 hours. Once it was resolved, **calls to the central
@@ -28,91 +28,76 @@ draft: false
   hit rate went from 24% to 62%**.
 - I showed that most of the remaining calls come from one lookup per
   active user per cache window. Cutting further would need a new
-  multi-day cache tier, so I documented the option and closed the work,
-  rather than adding complexity for a small gain.
+  multi-day cache tier, so I documented the option and closed the work.
 
 ## Context
 
-Digiicampus runs each institution as an isolated tenant. That isolation
-is the product: institutions own their data, their branding, their
-user base. But real users cross boundaries: a student who transfers from
-one affiliated college to another, a faculty member who teaches at two
-institutions, an alum who becomes a guest lecturer somewhere else.
-These people need a way to reach their data without creating a new
-account and losing history.
-
-The question: how do you link identities across strictly isolated
-tenants without punching holes in the isolation?
+Digiicampus runs each institution as an isolated tenant with its own
+data, branding and users. Some people belong to more than one: a
+student who transfers between affiliated colleges, a faculty member who
+teaches at two, an alum who becomes a guest lecturer elsewhere. They
+need to reach their data at each one without new accounts or lost
+history, and without weakening the isolation between tenants.
 
 ## Problem
 
-A naive approach (a shared users table) defeats the point of
-multi-tenancy. A federation protocol like SAML or OIDC between every
-pair of tenants scales quadratically and doesn't compose when users
-belong to three or more tenants.
+A shared users table would defeat multi-tenancy. Pairwise SAML or OIDC
+federation needs a trust relationship for every pair of tenants and
+doesn't handle a user who belongs to three or more.
 
-I needed a design where:
+The design needed:
 
-1. Each tenant remains the authoritative source for its own users.
-2. A user can declare "this account and that account are me" and the
-   system recognizes the link transitively (if A = B and B = C, then
-   A = C).
-3. No tenant can forge a link claim on behalf of another tenant.
-4. Cache invalidation propagates correctly when links change.
-5. The link graph is queryable efficiently: "give me all accounts
-   connected to this one" should be O(α(n)) in the common case.
+1. each tenant to stay the source of truth for its own users;
+2. links to be transitive: if A = B and B = C, then A = C;
+3. no tenant to be able to forge a link on another tenant's behalf;
+4. caches to be invalidated when links change;
+5. "all accounts linked to this one" to be a near-constant-time lookup.
 
 ## Approach
 
-The centerpiece is a **union-find (disjoint-set) data structure** living
-in a centralized hub service. Each linked account gets a node; linking
-two accounts does a union; querying "are these the same person?" is a
-find. Path compression and union-by-rank keep operations effectively
-constant-time, and the transitive closure property is free.
+The hub keeps links in a **union-find (disjoint-set)** structure. Each
+account is a node, linking two accounts is a union, and "are these the
+same person?" is a find. Path compression and union by rank keep both
+near constant time, and transitivity comes with the structure.
 
-**Auth between tenants and the hub** uses **HMAC-signed JWTs**. Each
-tenant holds a shared secret with the hub (rotated out-of-band). When
-Tenant A wants to assert "user X on my side is the same as user Y on
-Tenant B," it signs a claim with its HMAC key. The hub verifies the
-signature, verifies that Tenant B has already acknowledged the link
-from its own side (two-sided handshake), and then commits the union.
+**Tenants sign link claims with HMAC.** Each tenant shares a key with
+the hub. To link user X on tenant A with user Y on tenant B, A signs a
+claim. The hub verifies the signature, checks that B has already
+acknowledged the link from its side, and only then commits the union.
 
-**Cache invalidation** rides on a **signed HTTP push**. When a link is
+**Cache invalidation uses a signed HTTP push.** When a link is
 committed or broken, the hub bumps a version counter for that user and
 pushes only the new version to each affected tenant, which evicts its
-cached copy. This is eventually consistent, which is acceptable because
-the link graph changes rarely and reads are hot. (An SQS-based version
-was built first, in February 2026, and reverted.) The details are in
+cached copy. Links change rarely and are read constantly, so eventual
+consistency is fine here. An SQS-based version was built first, in
+February 2026, and reverted. Details are in
 [Scaling it](#scaling-it-the-request-volume-problem) below.
 
-**Why I rejected the alternatives:**
+**Rejected:**
 
-- **Pairwise OIDC federation.** O(n²) trust relationships, no transitive
-  closure.
-- **A shared users table.** Violates tenant isolation.
-- **A blockchain-style append-only log.** Cute; wildly over-engineered
-  for a system with a trusted centralized operator.
-- **Building transitive closure in SQL at query time.** Correct but
-  slow, and cache invalidation becomes a nightmare with recursive CTEs.
+- **Pairwise OIDC federation:** O(n²) trust relationships and no
+  transitivity.
+- **A shared users table:** breaks tenant isolation.
+- **Transitive closure in SQL at query time:** correct but slow, and
+  hard to cache with recursive CTEs.
 
 ## Implementation
 
-The hub exposes three primary endpoints:
+The hub has three main endpoints:
 
-- `POST /links`: assert a link between two account references.
-- `DELETE /links/{id}`: break a link (this is the interesting one:
-  breaking a link in a union-find means rebuilding the affected set).
-- `GET /linked/{accountRef}`: return all accounts transitively linked.
+- `POST /links` asserts a link between two account references.
+- `DELETE /links/{id}` breaks a link.
+- `GET /linked/{accountRef}` returns every account transitively
+  linked.
 
-The break operation is O(n) in the size of the connected component
-because union-find doesn't natively support deletion; you rebuild the
-component from the remaining edges. In practice, components are small
-(usually 2 to 4 accounts), so this is fine. If it ever isn't, the fallback
-is link-cut trees, but that's premature.
+Union-find has no delete, so breaking a link rebuilds the component
+from its remaining edges, which is O(n) in the component's size.
+Components are usually 2 to 4 accounts. If they grow, link-cut trees
+are the fallback.
 
-Tenant-side integration is a thin client library that wraps the HMAC
-signing. New tenants onboard by generating a secret, registering with
-the hub, and pulling in the library.
+Tenants integrate through a small client library that handles the HMAC
+signing. Onboarding a tenant means generating a key, registering with
+the hub and adding the library.
 
 ## Scaling it: the request-volume problem
 
@@ -145,7 +130,7 @@ Hub load grew directly with page views.
 - **A client version check, like a conditional GET.** The client sends
   the version of the data it renders in an `X-Data-Version` header, and
   a filter flags a mismatch in the response, so the client refetches
-  only when its data is actually stale. Each browser tab reports its
+  only when its data is stale. Each browser tab reports its
   own version. Clients that don't send the header, such as the legacy
   portal and mobile, pay only one header lookup.
 - **Failure modes.** If Redis is down, requests fall through to the
@@ -181,14 +166,10 @@ at about 9,900 calls an hour.
 
 ## Impact
 
-- Users with identities on multiple tenants experience a single
-  continuous history.
-- Tenant isolation is preserved: no tenant can read another's user
-  data; they can only assert and query links.
-- The hub is the only service that knows about the link graph; tenants
-  stay blissfully unaware of each other's user tables.
-- Onboarding a new tenant to federation is a config change plus a
-  secret exchange, not a protocol negotiation.
+- People with accounts at several colleges see one continuous history.
+- Tenants can assert and query links, but can't read each other's
+  users. Only the hub knows the link graph.
+- Adding a tenant to federation is configuration plus a key exchange.
 
 Measured at the peak hour, before and after the TTL issue was resolved:
 
@@ -203,7 +184,6 @@ caches, not just this one.
 
 ## What I'd carry forward
 
-The two-sided handshake adds latency to every
-link operation. For high-trust tenant pairs, a one-sided assertion with
-an audit trail would be enough. I'd make the handshake requirement a
-per-tenant-pair policy.
+The two-sided handshake adds latency to every link. For tenant pairs
+that trust each other, a one-sided assertion with an audit trail would
+be enough, so I'd make the handshake a per-pair setting.

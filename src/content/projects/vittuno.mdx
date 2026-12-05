@@ -11,90 +11,70 @@ draft: false
 
 ## What it does
 
-Vittuno keeps cash, bank accounts, cards, wallets and loans in one
-place. Logging a purchase takes a few seconds: amount first, then
-account, category and date in a tap each. Every day, week and month
-adds itself up.
+Vittuno tracks cash, bank accounts, cards, wallets and loans, with
+daily, weekly and monthly totals. It's been live since November 2026,
+and anyone can sign up.
 
-- **Accounts with live balances.** Assets, liabilities and net worth,
-  shown per currency.
 - **Credit card cycles.** Give a card its statement day and due day,
-  and Vittuno shows each billing cycle, what the statement came to,
-  what's still due after payments, and when.
-- **Insights by category.** Ranked bars for a week, month or year,
-  with each category's share and how it changed since the last period.
-- **Receipt photos** attached to any entry, visible only to you.
-- **Import from Money Manager.** Bring years of history in from an
-  Excel export or a full backup file, review everything before it's
-  saved, and undo the import if it looks wrong.
-- **Exports any time.** CSV, Excel, or a full backup with receipts.
-- **Installable.** It runs in the browser and installs to a phone's
-  home screen or as a desktop app. New entries saved offline sync
-  when the connection comes back.
-
-Anyone can sign up. It's been in production since November 2026.
+  and it shows each billing cycle, what the statement came to, what's
+  still due after payments, and the due date.
+- **Insights by category** for a week, month or year, with each
+  category's share and the change from the previous period.
+- **Receipt photos** on any entry.
+- **Import from Money Manager**, from its Excel export or its backup
+  file, with a review step before anything is saved and an undo.
+- **Exports** to CSV, Excel, or a full backup including receipts.
+- **Installable** on a phone or laptop. Entries added offline sync when
+  the connection comes back.
 
 ## Why I built it
 
-I wanted a money tracker for my own household that works just as
-well on a phone as on a laptop, keeps our data somewhere we control,
-and brings years of history over from the app we'd been using. Rather
-than settle, I built it, and opened sign-up so anyone else can use
-it too.
+I couldn't find a reliable money tracker that works well on both a
+phone screen and a laptop screen.
 
 ## Stack & decisions
 
-**One Cloudflare Worker for everything.** The same Worker serves the
-React app's static files and the API under `/api/*`. One deploy, one
-domain, no CORS to configure.
+**One Cloudflare Worker.** It serves both the React app's static files
+and the API under `/api/*`, so there's one deploy, one domain, and no
+CORS.
 
-**Hono + D1 + Drizzle, R2 for receipts.** The same edge stack as
-HabitFlow, which let me spend the time on the product instead of the
-plumbing. Every query is scoped to the signed-in user, and every ID
-the client sends is checked for ownership. Tests cover one user
-trying to read or change another user's data.
+**Hono, D1 and Drizzle, with R2 for receipts.** Every query is scoped
+to the signed-in user, and every ID the client sends is checked for
+ownership.
 
-**Money is integers.** Every amount is stored in minor units (paise,
-cents) with its account's currency. There are no floats anywhere in
-the money path. Each currency is formatted by its own convention, so
-rupees always read `₹1,24,500.00` whatever the browser's locale is.
+**Money is integers.** Amounts are stored in minor units (paise, cents)
+with the account's currency, and there are no floats anywhere in the
+money path. Each currency is formatted by its own convention, so rupees
+always read `₹1,24,500.00` whatever the browser's locale.
 
-**Currencies are never added together.** A dollar account sits next
-to a rupee account, totals are shown one line per currency, and a
-transfer across currencies records both what left and what arrived.
-Nothing is converted behind your back.
+**Currencies are never added together.** Totals are shown one line per
+currency, and a transfer between accounts in different currencies
+records both the amount sent and the amount received.
 
-**Auth built on WebCrypto.** PBKDF2-SHA-256 password hashing with a
-server-side pepper, session tokens stored only as hashes, lockout
-after repeated failures, per-route rate limits, and a list of
-signed-in devices you can sign out from.
+**Auth on WebCrypto.** PBKDF2-SHA-256 password hashing with a pepper,
+session tokens stored only as hashes, lockout after repeated failures,
+per-route rate limits, and a list of signed-in devices you can sign out.
 
-**Safe offline writes.** New entries made offline go into a device
-outbox and replay with idempotency keys, so a flaky connection can't
-create duplicates. Edits carry a version check: if the same entry was
-changed on another device, you choose which version to keep.
+**Offline writes without duplicates.** Entries made offline go into a
+device outbox and replay with idempotency keys. Edits carry a version
+number, and if the entry was changed on another device, you pick which
+version to keep.
 
-**A staging environment and a real test gate.** Pushes go to staging
-first. CI runs type checks, unit tests with coverage thresholds that
-are never lowered, and the end-to-end suite in four shards. Any number
-the app shows is checked three ways: the screen, the API, and a value
-the test computes on its own, at both phone and desktop sizes.
+**Tests check every number three ways.** Any amount the app shows is
+compared on screen, from the API, and against a value the test computes
+itself, at phone and desktop sizes.
 
 ## What I learned
 
-- **Imports are about trust, not parsing.** Reading the Money Manager
-  backup (a SQLite file, opened in the browser with sql.js) was the
-  easy part. The hard part was accounting for every row in the file,
-  asking about opening balances, and running a balance check before
-  saving. Balance corrections are stored as adjustments, which change
-  an account's balance but never appear as income or spending.
-- **Small UX reviews beat big redesigns.** After launch I ran a set of
-  structured reviews, turned them into 66 concrete items, and shipped
-  them as small releases. Each one was tested and released on its own.
-- **Windows drive letters can break a bundle.** Building from `d:\`
-  instead of `D:\` made the bundler include two copies of React, and
-  the app failed to render. The fix was to dedupe React, and CI now
-  checks for duplicate copies before every deploy.
-- **Service workers need a short list of what they handle.** An
-  over-eager service worker once answered `/sitemap.xml` and
-  `/robots.txt` with the app shell. Now it serves app routes only.
+- **The import needed a balance check.** Reading the Money Manager
+  backup, a SQLite file, with sql.js was straightforward. Making the
+  result match was not: every row in the file has to be accounted for,
+  opening balances have to be asked for, and balances are checked before
+  saving. Corrections are stored as adjustments, which change an
+  account's balance but never show up as income or spending.
+- **Drive-letter case can break a Windows build.** Building from `d:\`
+  instead of `D:\` put two copies of React in the bundle. React is now
+  deduped, and CI checks for duplicate copies before every deploy.
+- **A service worker can swallow non-app paths.** It once answered
+  `/sitemap.xml` and `/robots.txt` with the app shell. It now leaves
+  file paths like those alone.

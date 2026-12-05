@@ -41,10 +41,11 @@ people re-typed by hand.
 
 ## Approach
 
-I replaced the lists with a purpose-built module inside the admin
-console: manual logging for one-off work, and a calendar import for
-meetings, with a review step before anything is written. Reporting
-follows the reporting tree, so a manager sees their own team.
+Most of the time was in meetings, so the core of it is a Google
+Calendar import. Events land in a review queue, the system guesses the
+college and module from the event title, and nothing is saved until the
+user confirms. Manual logging covers everything else. Every report is
+limited to the viewer's reporting tree.
 
 ## Implementation
 
@@ -123,8 +124,7 @@ data: 6,337 entries for an 8-person team.
 | Summary, both measures | | 10 to 35 ms |
 
 Each page now runs a small, fixed number of SQL statements, using index
-range scans with no filesort. The module has about 190 backend tests
-and 55 Playwright tests.
+range scans with no filesort.
 
 Deliberately not built: rates, invoicing, and an approval workflow.
 

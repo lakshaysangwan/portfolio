@@ -22,6 +22,8 @@ import SkillPassportDiagram from '../../components/diagrams/SkillPassportDiagram
 - Anyone who scans it sees a safe public summary, and authorised college
   staff see the full record. Each college chooses its own branding and
   what is shown.
+- Anyone can open the public page, so it shows only the fields the
+  college allows, is rate-limited, and is served from cache.
 - Students can download it as a PDF. Along the way I fixed PDF previews
   on Android phones for the whole app.
 - Built on my own, back end and front end.
@@ -54,64 +56,45 @@ public page.
 **Two views.**
 
 - The public preview returns only name, photo and programme, plus
-  registration id and department if the college allows them. It carries
-  the college's logo and brand colours, and is rate-limited per IP.
-- The full view needs a login and a dedicated scan privilege, and is
-  rate-limited per user.
+  registration id and department if the college allows them, with the
+  college's logo and brand colours.
+- The full view needs a login and a dedicated scan privilege.
 - Both check the feature flag and the college's own enable flag.
   Inactive students keep access to their passport.
+
+**Rate limiting and caching.** The public page needs no login, so it's
+the obvious way to scrape student data.
+
+- The public preview is rate-limited per IP, and the full view per
+  user. The counters live in Redis, kept separately for each instance.
+- A caller over the limit gets HTTP 429.
+- The built passport is cached, so repeated scans of the same QR code
+  don't rebuild it from the database.
 
 **Configuration.** One row per college holds a JSON view config for
 field masking and section visibility, branding (logo and colours), and
 sharing and download toggles. Reset keeps branding and toggles, and
 basic details are always shown first.
 
-**Admin experience.** A widget editor with a live preview that shares
+**Admin editor.** A widget editor with a live preview that shares
 section components with the public page.
 
 **QR codes and links.** The student id in QR codes and deep links is
 obfuscated with FF1 format-preserving encryption, the same scheme as
 the [platform-wide id work](/work/ff1-format-preserving-encryption).
 
-**PDF.**
-
-- Generated in the browser with jsPDF, with a QR code.
-- Certificates render through pdf.js so they work on Android Chrome. I
-  built this into the app's shared PDF preview component, so every PDF
-  preview in the product now works on Android. The pdf.js worker is
-  inlined to avoid a CDN MIME-type problem with `.mjs` files.
+**PDF.** Generated in the browser with jsPDF, with the QR code on it.
+Certificate previews use pdf.js, because Android Chrome doesn't render
+PDFs inline. I built that into the app's shared PDF
+preview component, which fixed every PDF preview in the product. The
+pdf.js worker failed when loaded from the CDN, because of the MIME type
+the CDN sends for `.mjs` files, so it's inlined into the bundle.
 
 **Integration.** A settings tab in the AngularJS student management
 screen, and a "Scan QR" chip and share-link modal on the student's
 e-portfolio card.
 
-## The hardest parts
-
-**Same QR code, two audiences.** Masking, rate limits and privilege
-checks are layered so the public page can't reveal more than the college
-allowed.
-
-**PDFs on mobile.** Android Chrome doesn't render PDFs inline, and the
-pdf.js worker broke when served from the CDN.
-
-**Picking the right term.** Students across programmes needed a
-deterministic choice of "current term".
-
 ## Impact
 
-Live in production behind a per-college toggle.
-
-| Area | Size |
-|---|---|
-| Endpoints | 5 |
-| Tables | 1 config table, plus feature-flag seeding |
-| Backend tests | 18 |
-
-The Android PDF fix reached every PDF preview in the product, not just
-the passport.
-
-## What I'd carry forward
-
-When a public page and a private page show the same record, build both
-from one service and one configuration, and let the public view only
-ever subtract from it.
+Live in production behind a per-college toggle. It's 5 endpoints and
+one configuration table.

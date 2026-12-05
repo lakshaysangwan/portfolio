@@ -1,6 +1,6 @@
 ---
 title: "Selfie attendance with geofencing and server-side time enforcement"
-description: "Built a biometric attendance flow with geofenced locations, multi-layer timezone resolution, and server-side timestamp enforcement to prevent device-time fraud."
+description: "Built a selfie check-in for attendance with geofenced locations, layered timezone resolution, and server-side timestamps so a device clock can't back-date a record."
 date: 2025-07-01
 role: "Product Engineer"
 timeframe: "2025"
@@ -14,87 +14,69 @@ draft: false
 
 ## Context
 
-Institutions using Digiicampus needed a modern replacement for
-paper-based or biometric-terminal attendance. The product team wanted a
-mobile-first flow: open the app, take a selfie at your assigned
-location, done. Simple for users, which meant all the hard problems
-fell to the backend.
+Colleges on Digiicampus wanted to replace paper registers and biometric
+terminals with a phone check-in: open the app and take a selfie at your
+assigned location.
 
 ## Problem
 
-"Simple for users" is a tall order when the backend has to trust a
-device it can't trust.
+The backend can't trust the device. Three kinds of cheating were in
+scope:
 
-Three adversarial patterns were in scope:
+1. **Location:** checking in from home.
+2. **Time:** changing the device clock or the request body to back-date
+   a record.
+3. **Identity:** a friend checking in for someone.
 
-1. **Location spoofing.** A user checks in from home instead of the
-   office.
-2. **Time spoofing.** A user manipulates device clock or the request
-   body to back-date an attendance record.
-3. **Identity spoofing.** A user's friend checks in for them.
-
-The system also had to handle the non-adversarial edge cases that
-always show up in real deployments:
-
-- Users in different timezones from the tenant's home region.
-- Tenants with multiple geofenced locations (e.g., a university with
-  several campuses).
-- Users whose device GPS is flaky indoors.
+There were also ordinary cases to handle: users in a different timezone
+from their college, colleges with several campuses, and GPS that's
+unreliable indoors.
 
 ## Approach
 
-**For location:** server-side geofence validation. The client sends
-current coordinates; the server checks them against the assigned
-location's polygon. The client is not trusted to say "I'm at the right
-place," only to submit coordinates the server then validates.
+**Location.** The client sends its coordinates, and the server checks
+them against the assigned location's polygon.
 
-**For time:** the server stamps the record with its own clock, not the
-client's. The client sends a request; the server's ingress timestamp is
-the authoritative attendance time. The client's timestamp is recorded
-separately as metadata for audit, never used for business logic.
+**Time.** The server's own timestamp on arrival is the attendance time.
+The client's timestamp is stored only for audit.
 
-**For timezone resolution:** a layered fallback. Use the geofence's
-timezone if the check-in is inside one. Otherwise, fall back to the
-tenant's home timezone. Otherwise, use the request's inferred timezone
-from its IP. This matters for "was this check-in within the valid
-window for today's class?" The answer depends on which day you're in.
+**Timezone.** Use the geofence's timezone if the check-in is inside
+one, otherwise the college's home timezone, otherwise the timezone
+inferred from the request's IP. The timezone decides which day a
+check-in falls on, and so whether it's inside the valid window.
 
-**For identity:** a selfie captured at check-in time, stored with the
-record. Automated comparison against the user's profile photo is a
-future enhancement; for now, the selfie is a deterrent and an audit
-artifact. The presence of the photo alone changes behavior.
+**Identity.** A selfie is stored with every record. It isn't compared
+automatically yet. For now it's a deterrent and an audit record.
 
 ## Implementation
 
-The check-in request carries: geofence ID (which location), client
-coordinates, client timestamp, selfie image. The server:
+A check-in carries the geofence ID, the client's coordinates, the
+client's timestamp and the selfie. The server:
 
-1. Validates the geofence ID exists and the user is assigned to it.
-2. Validates the client coordinates are inside the geofence polygon.
-3. Resolves the correct timezone using the layered fallback.
-4. Stamps the attendance record with its own ingress timestamp,
-   localized via the resolved timezone.
-5. Stores the selfie in S3 with a record-scoped key.
-6. Writes the attendance row with both server and client timestamps.
+1. checks the geofence exists and the user is assigned to it;
+2. checks the coordinates are inside its polygon;
+3. resolves the timezone using the fallback above;
+4. stamps the record with its own arrival time, in that timezone;
+5. stores the selfie in S3 under a key scoped to the record;
+6. writes the attendance row with both the server and client
+   timestamps.
 
-The image upload is the slow step. I kept the database write synchronous
-and the S3 upload asynchronous: the user sees success as soon as the
-row is committed; the image is backfilled by a worker. If the upload
-fails, the record is flagged for review, not lost.
+The image upload is the slow step, so the attendance row is written
+first and the S3 upload runs after it. The user sees success as soon as
+the row is committed. If the upload fails, the record is flagged for
+review.
 
 ## Impact
 
-- Device clock manipulation is no longer a valid attack vector because the
-  server's clock is authoritative.
-- Location spoofing requires defeating OS-level GPS, which is a much
-  higher bar than editing a request body.
-- Every record has a selfie attached, which has proven to be a strong
-  social deterrent against proxy check-ins even without automated face
-  matching.
-- Timezone handling works correctly across campuses and for users
-  traveling outside their tenant's region.
+- Changing the device clock has no effect, because the server's clock
+  is the one that counts.
+- A check-in outside the assigned location's polygon is rejected.
+- Every record has a selfie attached.
+- Check-ins land on the right day across campuses in different
+  timezones, and for users travelling outside their college's region.
 
 ## What I'd carry forward
 
-I'd add automated face-matching against the profile photo from day one, gated behind a feature flag per tenant.
-The hooks are there, but the comparison itself is still manual review.
+Add automated face matching against the profile photo from the start,
+behind a per-college flag. The hooks are there, but comparison is still
+a manual review.
